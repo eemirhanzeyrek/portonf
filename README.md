@@ -1,26 +1,53 @@
 # portonf
 
-**An interactive terminal UI (TUI) for inspecting and managing active network ports and developer processes.**
+[![CI](https://github.com/eemirhanzeyrek/portonf/actions/workflows/ci.yml/badge.svg)](https://github.com/eemirhanzeyrek/portonf/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/eemirhanzeyrek/portonf)](https://github.com/eemirhanzeyrek/portonf/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Stop running `lsof -i :3000` and `kill -9 <PID>` by hand. `portonf` shows you which ports are occupied, identifies the actual project and framework behind each process, hides noisy OS background services by default, and lets you terminate processes safely with a single keystroke.
+**Inspect Active Ports & Stop Stuck Processes Safely.**
+
+`portonf` is a fast, lightweight terminal UI (TUI) written in Rust that eliminates the manual `lsof -i :3000` and `kill -9 <PID>` loop. It discovers occupied ports, identifies the actual developer project and framework behind each process, hides critical OS background daemons by default, and lets you terminate processes safely with a single keystroke.
 
 ---
 
-## Features
+## What It Does
 
-- **Smart Project & Context Detection**: Reads each process's working directory and inspects `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, or `.git` to display meaningful project names and frameworks (Next.js, Vite, NestJS, FastAPI, Rust, Go, PostgreSQL, Redis, Docker, etc.) instead of just `node` or `python3`.
-- **Safe System Process Filtering**: Automatically hides critical macOS background daemons (`ControlCenter`, `rapportd`, `mDNSResponder`, `AirPlayXPCHelper`, etc.) by default. Press `s` to toggle them on anytime, with a safety confirmation modal if you attempt to signal a system or root-owned process.
-- **Category Grouping & Live Search**: Filter instantly by port, project name, process, PID, or command (`/`), or cycle categories (`All`, `Dev`, `DB`, `Container`, `Other`) with `Tab`.
-- **TCP + Optional UDP**: Focuses on TCP `LISTEN` ports by default; press `u` to toggle UDP sockets.
-- **One-Key & Bulk Process Control**: Gracefully stop a process with `SIGTERM` (`x`), force kill with `SIGKILL` (`X`), or mark multiple ports with `Space` for bulk cleanup.
-- **Live Resource Details**: Inspect working directory, full command line, bind address, user, CPU %, RAM usage, and uptime for the selected port.
-- **Non-Interactive List Mode**: Run `portonf --list` for a clean plain-text table in scripts or quick checks.
+`portonf` combines native OS port discovery, project manifest analysis, and a responsive Ratatui interface so you always know what is running on your machine before stopping it:
+
+1. **Smart Project & Context Detection (`src/context.rs`)**
+   - Reads each process's working directory (`cwd`) and walks up to locate `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, or `.git`.
+   - Displays meaningful project names and frameworks (Next.js, Vite, NestJS, Nuxt, Astro, Express, FastAPI, Django, Rust, Go, PostgreSQL, Redis, MongoDB, Docker, OrbStack) instead of generic `node` or `python3` entries.
+   - Automatically classifies processes into `Dev`, `DB`, `Container`, `System`, and `Other` categories.
+2. **Safe System Process Filtering**
+   - Hides critical macOS background services (`ControlCenter`, `rapportd`, `mDNSResponder`, `AirPlayXPCHelper`, `/System/`, `/usr/libexec/`, and root/system daemons) by default to prevent accidental termination.
+   - Press `s` to toggle system ports on anytime. Attempting to signal a system or root-owned process always triggers an explicit confirmation dialog.
+3. **Interactive TUI & Bulk Process Control (`src/ui/`, `src/app.rs`)**
+   - Navigate with arrow keys or Vim bindings (`j` / `k`, `g` / `G`), filter live by port, project, process, PID, or command (`/`), and cycle categories (`Tab`).
+   - Focuses on TCP `LISTEN` ports by default, with an optional UDP toggle (`u`).
+   - Send graceful `SIGTERM` (`x` / `Enter`), force kill with `SIGKILL` (`X`, with confirmation), or mark multiple ports with `Space` for bulk cleanup.
+4. **Live Resource & Process Details**
+   - Continuously refreshes every 2 seconds (configurable) while keeping your cursor locked to the selected process.
+   - Bottom inspection panel shows working directory, full launch command, bind address (with IPv4/IPv6 deduplication), user, CPU %, RAM usage, and uptime.
+5. **Non-Interactive List Mode (`--list`)**
+   - Run `portonf --list` for a clean plain-text table suitable for quick terminal checks, piping, or shell scripts.
 
 ---
 
 ## Installation
 
-### From Source (Rust / Cargo)
+### Pre-Built Binaries (macOS)
+
+Download the latest release archive from [GitHub Releases](https://github.com/eemirhanzeyrek/portonf/releases) (`aarch64-apple-darwin` for Apple Silicon or `x86_64-apple-darwin` for Intel):
+
+```bash
+tar -xzf portonf-v0.1.0-aarch64-apple-darwin.tar.gz
+cd portonf-v0.1.0-aarch64-apple-darwin
+sudo mv portonf /usr/local/bin/
+```
+
+### Build from Source (Rust / Cargo)
+
+Requires Rust 1.75+:
 
 ```bash
 git clone https://github.com/eemirhanzeyrek/portonf.git
@@ -28,7 +55,13 @@ cd portonf
 cargo install --path .
 ```
 
-> **Platform Support:** `v0.1.0` targets **macOS**. Cross-platform support for **Linux** (`/proc/net/tcp`) and **Windows** (`GetExtendedTcpTable`) is planned for `v0.2.0` via the modular `src/platform/` scanner architecture.
+### Platform Support
+
+| Platform | Status | Backend |
+| :--- | :--- | :--- |
+| **macOS** (Apple Silicon & Intel) | Supported (`v0.1.0`) | `lsof` + `sysinfo` (`libproc`) + POSIX signals |
+| **Linux** | Planned (`v0.2.0`) | Native `/proc/net/tcp` + `/proc/<pid>/fd` |
+| **Windows** | Planned (`v0.2.0`) | Native Win32 `GetExtendedTcpTable` |
 
 ---
 
@@ -42,16 +75,29 @@ portonf
 
 ### CLI Options
 
-```text
-Usage: portonf [OPTIONS]
+```bash
+# Start with system/OS background ports visible
+portonf --all
 
-Options:
-  -a, --all                      Show system/OS background ports on startup
-  -u, --udp                      Include UDP sockets in addition to TCP listening ports
-  -l, --list                     Print active ports once in plain text and exit
-  -i, --interval <INTERVAL_MS>   Auto-refresh interval in milliseconds [default: 2000]
-  -h, --help                     Print help
-  -V, --version                  Print version
+# Include UDP sockets alongside TCP LISTEN ports
+portonf --udp
+
+# Print active ports once in plain text and exit
+portonf --list
+
+# Custom auto-refresh interval (in milliseconds, default: 2000)
+portonf --interval 1000
+```
+
+#### Example `--list` Output
+
+```text
+PORT    PROTO PROJECT / CONTEXT            TYPE       PROCESS         PID      RAM       COMMAND
+------------------------------------------------------------------------------------------------------------
+3000    TCP   my-storefront (Next.js)      Dev        node            18492    142 MB    next dev
+5173    TCP   admin-dashboard (Vite)       Dev        node            22910    94 MB     vite --port 5173
+5432    TCP   postgres (PostgreSQL)        DB         postgres        9104     68 MB     postgres -D /opt/homebrew/var/postgresql
+8080    TCP   ecommerce-api (NestJS)       Dev        node            21044    118 MB    nest start --watch
 ```
 
 ### Keyboard Shortcuts
@@ -64,44 +110,50 @@ Options:
 | `c` | Clear multi-selection |
 | `x` / `Enter` | Gracefully terminate (`SIGTERM`) |
 | `X` | Force kill (`SIGKILL`, with confirmation) |
-| `/` | Live filter by port, project, process, PID, or command |
+| `/` | Live search by port, project, process, PID, or command |
 | `s` | Toggle system/OS background ports |
 | `u` | Toggle UDP sockets |
 | `Tab` | Cycle category filter (`All` / `Dev` / `DB` / `Container` / `Other`) |
-| `r` | Refresh immediately |
+| `r` | Refresh port list immediately |
 | `?` | Show help dialog |
 | `q` / `Ctrl+C` | Quit |
 
 ---
 
-## Architecture
+## Repository Structure
 
 ```text
-src/
-├── main.rs            # CLI argument parsing, terminal lifecycle, event loop
-├── app.rs             # Application state, filtering, multi-select, kill workflow
-├── model.rs           # Domain types (PortEntry, Protocol, ProcessCategory, KillSignal)
-├── context.rs         # Project/framework manifest detection & system process classification
-├── ui/
-│   ├── mod.rs         # Ratatui layout, table, detail pane, search bar, modals
-│   └── theme.rs       # Color palette and widget styles
-└── platform/
-    ├── mod.rs         # Cross-platform PortScanner trait
-    ├── macos.rs       # macOS implementation (lsof + sysinfo/libproc + POSIX signals)
-    ├── linux.rs       # Planned for v0.2.0
-    └── windows.rs     # Planned for v0.2.0
+portonf/
+├── Cargo.toml                  # Crate manifest, dependencies & optimized release profile
+├── Cargo.lock                  # Reproducible dependency lockfile
+├── README.md                   # Documentation
+├── LICENSE                     # MIT License
+├── .gitignore                  # Build, OS, IDE & secret exclusions
+├── .github/
+│   └── workflows/
+│       ├── ci.yml              # Automated rustfmt, clippy, test & release build CI
+│       └── release.yml         # Automated macOS (arm64 + x64) GitHub Releases on v* tags
+└── src/
+    ├── main.rs                 # CLI argument parsing, terminal lifecycle & event loop
+    ├── app.rs                  # Application state, filtering, multi-select & kill workflow
+    ├── model.rs                # Domain types (PortEntry, Protocol, ProcessCategory, KillSignal)
+    ├── context.rs              # Project/framework manifest detection & system process classifier
+    ├── ui/
+    │   ├── mod.rs              # Ratatui layout, table, detail pane, search bar & modals
+    │   └── theme.rs            # Color palette and widget styles
+    └── platform/
+        ├── mod.rs              # Cross-platform PortScanner trait & OS factory
+        ├── macos.rs            # macOS scanner (lsof + sysinfo/libproc + POSIX signals)
+        ├── linux.rs            # Linux scanner stub (planned for v0.2.0)
+        └── windows.rs          # Windows scanner stub (planned for v0.2.0)
 ```
-
----
-
-## Roadmap
-
-- [x] **v0.1.0**: macOS TUI, smart project/framework detection, system process filtering, TCP/UDP toggle, bulk kill, confirmation modals, `--list` mode.
-- [ ] **v0.2.0**: Native Linux (`/proc/net/tcp`) & Windows (`GetExtendedTcpTable`) scanners, GitHub Actions CI, automated binary releases (`cargo-dist`), Homebrew tap.
-- [ ] **v0.3.0**: Docker/OrbStack container name mapping, process restart support, custom color themes & config file.
 
 ---
 
 ## License
 
-MIT — see [LICENSE](LICENSE) for details.
+portonf is available under the MIT license. See the [LICENSE](LICENSE) file for more info.
+
+## Authors
+
+[@eemirhanzeyrek](https://github.com/eemirhanzeyrek)
