@@ -48,9 +48,20 @@ const SYSTEM_PROCESS_NAMES: &[&str] = &[
     "mediaremoted",
     "coreaudiod",
     "systemd-resolved",
+    "systemd-journald",
     "avahi-daemon",
     "sshd",
+    "networkmanager",
+    "dhclient",
+    "dnsmasq",
+    "rpcbind",
+    "system",
     "svchost.exe",
+    "lsass.exe",
+    "services.exe",
+    "wininit.exe",
+    "spoolsv.exe",
+    "winlogon.exe",
 ];
 
 const DATABASE_PROCESS_NAMES: &[&str] = &[
@@ -226,10 +237,15 @@ fn is_system_process(
 
     if let Some(exe) = exe_path {
         let exe_str = exe.to_string_lossy();
+        let exe_lower = exe_str.to_lowercase();
         if exe_str.starts_with("/System/")
             || exe_str.starts_with("/usr/libexec/")
             || exe_str.starts_with("/usr/sbin/")
             || exe_str.starts_with("/sbin/")
+            || exe_str.starts_with("/usr/lib/systemd/")
+            || exe_str.starts_with("/lib/systemd/")
+            || exe_lower.starts_with("c:\\windows\\system32\\")
+            || exe_lower.starts_with("c:\\windows\\syswow64\\")
         {
             return true;
         }
@@ -240,11 +256,11 @@ fn is_system_process(
         return true;
     }
 
-    if user == "root" && !is_db && !is_container && !is_dev {
-        return true;
-    }
-
-    false
+    let user_lower = user.to_lowercase();
+    (user_lower == "root" || user_lower == "system" || user_lower.starts_with("nt authority\\"))
+        && !is_db
+        && !is_container
+        && !is_dev
 }
 
 fn is_generic_dir(dir: &Path) -> bool {

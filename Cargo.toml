@@ -1,6 +1,6 @@
 [package]
 name = "portonf"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Interactive terminal UI for inspecting and managing active network ports and developer processes"
 license = "MIT"
@@ -12,10 +12,20 @@ categories = ["command-line-utilities", "development-tools"]
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
 crossterm = "0.28"
-libc = "0.2"
 ratatui = "0.29"
 serde_json = "1.0"
 sysinfo = "0.33"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_System_Threading",
+] }
 
 [profile.release]
 opt-level = "z"

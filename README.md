@@ -19,7 +19,7 @@
    - Displays meaningful project names and frameworks (Next.js, Vite, NestJS, Nuxt, Astro, Express, FastAPI, Django, Rust, Go, PostgreSQL, Redis, MongoDB, Docker, OrbStack) instead of generic `node` or `python3` entries.
    - Automatically classifies processes into `Dev`, `DB`, `Container`, `System`, and `Other` categories.
 2. **Safe System Process Filtering**
-   - Hides critical macOS background services (`ControlCenter`, `rapportd`, `mDNSResponder`, `AirPlayXPCHelper`, `/System/`, `/usr/libexec/`, and root/system daemons) by default to prevent accidental termination.
+   - Hides critical OS background services by default across macOS (`ControlCenter`, `rapportd`, `mDNSResponder`, `AirPlayXPCHelper`), Linux (`systemd-resolved`, `avahi-daemon`, `sshd`), and Windows (`System`, `svchost.exe`, `lsass.exe`) to prevent accidental termination.
    - Press `s` to toggle system ports on anytime. Attempting to signal a system or root-owned process always triggers an explicit confirmation dialog.
 3. **Interactive TUI & Bulk Process Control (`src/ui/`, `src/app.rs`)**
    - Navigate with arrow keys or Vim bindings (`j` / `k`, `g` / `G`), filter live by port, project, process, PID, or command (`/`), and cycle categories (`Tab`).
@@ -35,13 +35,20 @@
 
 ## Installation
 
-### Pre-Built Binaries (macOS)
+### Pre-Built Binaries (macOS, Linux & Windows)
 
-Download the latest release archive from [GitHub Releases](https://github.com/eemirhanzeyrek/portonf/releases) (`aarch64-apple-darwin` for Apple Silicon or `x86_64-apple-darwin` for Intel):
+Download the latest release archive for your platform from [GitHub Releases](https://github.com/eemirhanzeyrek/portonf/releases):
+
+- **macOS (Apple Silicon):** `portonf-v0.2.0-aarch64-apple-darwin.tar.gz`
+- **macOS (Intel):** `portonf-v0.2.0-x86_64-apple-darwin.tar.gz`
+- **Linux (x86_64):** `portonf-v0.2.0-x86_64-unknown-linux-gnu.tar.gz`
+- **Windows (x86_64):** `portonf-v0.2.0-x86_64-pc-windows-msvc.zip`
+
+Example (macOS / Linux):
 
 ```bash
-tar -xzf portonf-v0.1.0-aarch64-apple-darwin.tar.gz
-cd portonf-v0.1.0-aarch64-apple-darwin
+tar -xzf portonf-v0.2.0-aarch64-apple-darwin.tar.gz
+cd portonf-v0.2.0-aarch64-apple-darwin
 sudo mv portonf /usr/local/bin/
 ```
 
@@ -59,9 +66,9 @@ cargo install --path .
 
 | Platform | Status | Backend |
 | :--- | :--- | :--- |
-| **macOS** (Apple Silicon & Intel) | Supported (`v0.1.0`) | `lsof` + `sysinfo` (`libproc`) + POSIX signals |
-| **Linux** | Planned (`v0.2.0`) | Native `/proc/net/tcp` + `/proc/<pid>/fd` |
-| **Windows** | Planned (`v0.2.0`) | Native Win32 `GetExtendedTcpTable` |
+| **macOS** (Apple Silicon & Intel) | Supported | `lsof` + `sysinfo` (`libproc`) + POSIX signals |
+| **Linux** (x86_64) | Supported | Native `/proc/net/{tcp,tcp6,udp,udp6}` + `/proc/<pid>/fd` + POSIX signals |
+| **Windows** (x86_64) | Supported | Native Win32 `GetExtendedTcpTable` / `GetExtendedUdpTable` + `TerminateProcess` |
 
 ---
 
@@ -131,8 +138,8 @@ portonf/
 ├── .gitignore                  # Build, OS, IDE & secret exclusions
 ├── .github/
 │   └── workflows/
-│       ├── ci.yml              # Automated rustfmt, clippy, test & release build CI
-│       └── release.yml         # Automated macOS (arm64 + x64) GitHub Releases on v* tags
+│       ├── ci.yml              # Automated rustfmt, clippy, test & release build CI (macOS, Linux, Windows)
+│       └── release.yml         # Automated multi-platform GitHub Releases on v* tags
 └── src/
     ├── main.rs                 # CLI argument parsing, terminal lifecycle & event loop
     ├── app.rs                  # Application state, filtering, multi-select & kill workflow
@@ -144,8 +151,8 @@ portonf/
     └── platform/
         ├── mod.rs              # Cross-platform PortScanner trait & OS factory
         ├── macos.rs            # macOS scanner (lsof + sysinfo/libproc + POSIX signals)
-        ├── linux.rs            # Linux scanner stub (planned for v0.2.0)
-        └── windows.rs          # Windows scanner stub (planned for v0.2.0)
+        ├── linux.rs            # Linux scanner (native /proc/net + /proc/<pid>/fd + POSIX signals)
+        └── windows.rs          # Windows scanner (native Win32 IP Helper API + TerminateProcess)
 ```
 
 ---
