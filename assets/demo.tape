@@ -8,19 +8,27 @@ Set Shell "zsh"
 Set FontSize 14
 Set Width 1200
 Set Height 680
-Set Padding 20
+Set Padding 18
 Set Theme "Catppuccin Mocha"
-Set TypingSpeed 60ms
+Set TypingSpeed 55ms
+
+Hide
+Type 'export PATH="$PWD/target/release:$PATH"'
+Enter
+Type "clear"
+Enter
+Sleep 400ms
+Show
 
 Type "portonf"
 Enter
-Sleep 2s
+Sleep 2.2s
 
-# Navigate down through active ports
+# Navigate through active developer ports
 Down
-Sleep 700ms
+Sleep 800ms
 Down
-Sleep 700ms
+Sleep 800ms
 
 # Cycle sort column (Port -> RAM)
 Type "S"
@@ -30,14 +38,8 @@ Sleep 1.2s
 Type "/"
 Sleep 400ms
 Type "3000"
-Sleep 1.2s
+Sleep 1.4s
 Escape
-Sleep 800ms
-
-# Toggle system ports on and off
-Type "s"
-Sleep 1.2s
-Type "s"
 Sleep 800ms
 
 # Cycle accent theme
@@ -54,4 +56,4 @@ Sleep 600ms
 
 # Quit cleanly
 Type "q"
-Sleep 500ms
+Sleep 400ms

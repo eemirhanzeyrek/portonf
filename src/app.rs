@@ -1,8 +1,10 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
+use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use ratatui::layout::Rect;
 use ratatui::widgets::TableState;
 
 use crate::config::{AppConfig, ThemeName};
@@ -69,6 +71,7 @@ pub struct App {
     pub entries: Vec<PortEntry>,
     pub filtered_indices: Vec<usize>,
     pub table_state: TableState,
+    pub table_area: Rect,
     pub marked: HashSet<PortKey>,
     pub show_system: bool,
     pub include_udp: bool,
@@ -94,6 +97,7 @@ impl App {
             entries: Vec::new(),
             filtered_indices: Vec::new(),
             table_state: TableState::default(),
+            table_area: Rect::default(),
             marked: HashSet::new(),
             show_system,
             include_udp,
@@ -368,6 +372,41 @@ impl App {
         }
     }
 
+    /// Select a table row based on a mouse click's terminal Y coordinate.
+    pub fn select_at_mouse_row(&mut self, mouse_col: u16, mouse_row: u16) {
+        if self.filtered_indices.is_empty() {
+            return;
+        }
+        let area = self.table_area;
+        if mouse_col < area.x || mouse_col >= area.x + area.width {
+            return;
+        }
+        // Row 0 of data starts after top border (1) + header row (1)
+        let data_start_y = area.y.saturating_add(2);
+        let data_end_y = area.y.saturating_add(area.height.saturating_sub(1));
+        if mouse_row < data_start_y || mouse_row >= data_end_y {
+            return;
+        }
+        let relative = (mouse_row - data_start_y) as usize;
+        let idx = self.table_state.offset() + relative;
+        if idx < self.filtered_indices.len() {
+            self.table_state.select(Some(idx));
+        }
+    }
+
+    /// Copy `http://localhost:<port>` for the highlighted entry to the OS clipboard.
+    pub fn copy_selected_url(&mut self) {
+        let Some(port) = self.selected_entry().map(|e| e.port) else {
+            return;
+        };
+        let url = format!("http://localhost:{port}");
+
+        match copy_to_clipboard(&url) {
+            Ok(()) => self.set_status(format!("Copied {url} to clipboard"), false),
+            Err(err) => self.set_status(format!("Clipboard copy failed: {err}"), true),
+        }
+    }
+
     /// Initiate kill flow for either all marked entries or the currently highlighted entry.
     pub fn request_kill(&mut self, signal: KillSignal, scanner: &mut dyn PortScanner) {
         let targets: Vec<PortEntry> = if !self.marked.is_empty() {
@@ -534,4 +573,46 @@ impl App {
             }
         }
     }
+}
+
+fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let candidates: &[(&str, &[&str])] = &[("pbcopy", &[])];
+
+    #[cfg(target_os = "linux")]
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+
+    #[cfg(target_os = "windows")]
+    let candidates: &[(&str, &[&str])] = &[("clip", &[])];
+
+    let mut last_err =
+        std::io::Error::new(std::io::ErrorKind::NotFound, "No clipboard utility found");
+
+    for (cmd, args) in candidates {
+        match Command::new(cmd)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(mut child) => {
+                if let Some(mut stdin) = child.stdin.take() {
+                    stdin.write_all(text.as_bytes())?;
+                }
+                let status = child.wait()?;
+                if status.success() {
+                    return Ok(());
+                }
+                last_err = std::io::Error::other(format!("{cmd} exited with {status}"));
+            }
+            Err(err) => last_err = err,
+        }
+    }
+
+    Err(last_err)
 }

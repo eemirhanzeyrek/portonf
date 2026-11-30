@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-11-30
+
+### Added
+- Mouse support in the TUI: click any row to select it and use the scroll wheel to navigate.
+- One-key URL clipboard copy (`y`) copying `http://localhost:<port>` using native OS clipboard utilities (`pbcopy`, `wl-copy`/`xclip`/`xsel`, `clip`).
+- Parent process (`PPID` + parent name) tracking across macOS, Linux, and Windows, displayed in the TUI details panel, `portonf find`, and `--json` output.
+- `portonf check <PORT>` CLI subcommand (`--udp`, `--quiet`) returning exit code `0` when free and `1` when occupied for CI/script checks.
+- `portonf completions <SHELL>` (`bash`, `zsh`, `fish`, `powershell`, `elvish`) powered by `clap_complete`.
+- `crates.io` packaging metadata and verified release tarball (`cargo package`).
+- Real terminal demo GIF (`assets/demo.gif`) recorded with VHS and embedded in `README.md`.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added
@@ -47,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Process details panel showing working directory, full command, bind address, user, CPU %, RAM usage, and uptime.
 - Non-interactive plain-text `--list` CLI mode.
 
+[0.5.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.1.0...v0.2.0

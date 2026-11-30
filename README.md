@@ -8,6 +8,8 @@
 
 `portonf` is a fast, lightweight terminal UI (TUI) written in Rust that eliminates the manual `lsof -i :3000` and `kill -9 <PID>` loop. It discovers occupied ports, identifies the actual developer project and framework behind each process, hides critical OS background daemons by default, and lets you terminate processes safely with a single keystroke.
 
+![portonf demo](assets/demo.gif)
+
 ---
 
 ## What It Does
@@ -46,10 +48,10 @@ curl -fsSL https://raw.githubusercontent.com/eemirhanzeyrek/portonf/main/install
 
 Download the latest release archive for your platform from [GitHub Releases](https://github.com/eemirhanzeyrek/portonf/releases):
 
-- **macOS (Apple Silicon):** `portonf-v0.4.0-aarch64-apple-darwin.tar.gz`
-- **macOS (Intel):** `portonf-v0.4.0-x86_64-apple-darwin.tar.gz`
-- **Linux (x86_64):** `portonf-v0.4.0-x86_64-unknown-linux-gnu.tar.gz`
-- **Windows (x86_64):** `portonf-v0.4.0-x86_64-pc-windows-msvc.zip`
+- **macOS (Apple Silicon):** `portonf-v0.5.0-aarch64-apple-darwin.tar.gz`
+- **macOS (Intel):** `portonf-v0.5.0-x86_64-apple-darwin.tar.gz`
+- **Linux (x86_64):** `portonf-v0.5.0-x86_64-unknown-linux-gnu.tar.gz`
+- **Windows (x86_64):** `portonf-v0.5.0-x86_64-pc-windows-msvc.zip`
 
 ### Homebrew (macOS / Linux)
 
@@ -102,6 +104,13 @@ portonf find 5432 --json
 portonf kill 3000
 portonf kill 3000 8080 --force
 
+# Check if a port is free (exit 0) or in use (exit 1) for scripts & CI
+portonf check 3000
+portonf check 3000 --quiet
+
+# Generate shell completions (zsh, bash, fish, powershell, elvish)
+portonf completions zsh > _portonf
+
 # Generate a starter config file (~/.config/portonf/config.toml)
 portonf init-config
 
@@ -132,6 +141,8 @@ PORT    PROTO PROJECT / CONTEXT            TYPE       PROCESS         PID      R
 | `X` | Force kill (`SIGKILL`, with confirmation) |
 | `R` | Restart process in original directory (with confirmation) |
 | `o` | Open `http://localhost:<port>` in default browser |
+| `y` | Copy `http://localhost:<port>` to clipboard |
+| `Mouse` | Click row to select / scroll wheel to navigate |
 | `/` | Live search by port, project, process, PID, or command |
 | `S` / `v` | Cycle sort column (`Port`/`RAM`/`CPU`/`PID`/`Project`) / reverse order |
 | `s` | Toggle system/ignored background ports |

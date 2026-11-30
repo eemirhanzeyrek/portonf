@@ -94,10 +94,29 @@ impl PortScanner for LinuxScanner {
         self.sys
             .refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, refresh_kind);
 
+        let parent_pids: Vec<Pid> = pids
+            .iter()
+            .filter_map(|p| self.sys.process(*p).and_then(|pr| pr.parent()))
+            .collect();
+        if !parent_pids.is_empty() {
+            self.sys.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&parent_pids),
+                true,
+                ProcessRefreshKind::nothing(),
+            );
+        }
+
         let mut entries = Vec::with_capacity(grouped.len());
         for ((port, protocol, pid), (uid, bind_addresses)) in grouped {
             let user = self.resolve_user(uid);
             let sys_proc = self.sys.process(Pid::from_u32(pid));
+            let parent_pid = sys_proc.and_then(|p| p.parent()).map(|pp| pp.as_u32());
+            let parent_name = parent_pid.and_then(|ppid| {
+                self.sys
+                    .process(Pid::from_u32(ppid))
+                    .map(|p| p.name().to_string_lossy().to_string())
+                    .filter(|s| !s.is_empty())
+            });
 
             let (
                 process_name,
@@ -159,6 +178,8 @@ impl PortScanner for LinuxScanner {
                 protocol,
                 bind_addresses,
                 pid,
+                parent_pid,
+                parent_name,
                 process_name,
                 user,
                 command,

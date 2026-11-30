@@ -115,6 +115,8 @@ pub struct PortEntry {
     pub protocol: Protocol,
     pub bind_addresses: Vec<String>,
     pub pid: u32,
+    pub parent_pid: Option<u32>,
+    pub parent_name: Option<String>,
     pub process_name: String,
     pub user: String,
     pub command: String,
@@ -164,6 +166,14 @@ impl PortEntry {
         format_duration(self.uptime_secs)
     }
 
+    pub fn display_parent(&self) -> Option<String> {
+        match (&self.parent_name, self.parent_pid) {
+            (Some(name), Some(ppid)) => Some(format!("{name} (PID {ppid})")),
+            (None, Some(ppid)) => Some(format!("PID {ppid}")),
+            _ => None,
+        }
+    }
+
     /// Whether this process can be safely restarted in place by `portonf`.
     pub fn is_restartable(&self) -> bool {
         !self.is_system
@@ -179,6 +189,8 @@ impl PortEntry {
             "protocol": self.protocol.to_string(),
             "bind_addresses": self.bind_addresses,
             "pid": self.pid,
+            "parent_pid": self.parent_pid,
+            "parent_name": self.parent_name,
             "process": self.process_name,
             "user": self.user,
             "project": self.project_name,

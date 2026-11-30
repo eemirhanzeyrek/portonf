@@ -173,6 +173,8 @@ fn col_label(base: &str, active: bool, desc: bool) -> String {
 }
 
 fn render_table(frame: &mut Frame, app: &mut App, palette: Palette, area: Rect) {
+    app.table_area = area;
+
     if app.filtered_indices.is_empty() {
         let msg = if !app.search_query.is_empty() {
             format!(
@@ -350,6 +352,39 @@ fn render_details(frame: &mut Frame, app: &App, palette: Palette, area: Rect) {
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "unavailable".to_string());
 
+    let mut meta_spans = vec![
+        Span::styled("Bind: ", Style::default().fg(Color::Gray)),
+        Span::styled(entry.display_bind(), Style::default().fg(palette.accent)),
+        Span::styled("   User: ", Style::default().fg(Color::Gray)),
+        Span::styled(&entry.user, Style::default().fg(theme::TEXT_BRIGHT)),
+        Span::styled("   CPU: ", Style::default().fg(Color::Gray)),
+        Span::styled(
+            format!("{:.1}%", entry.cpu_percent),
+            Style::default().fg(theme::TEXT_BRIGHT),
+        ),
+        Span::styled("   RAM: ", Style::default().fg(Color::Gray)),
+        Span::styled(
+            entry.display_memory(),
+            Style::default().fg(theme::TEXT_BRIGHT),
+        ),
+        Span::styled("   Uptime: ", Style::default().fg(Color::Gray)),
+        Span::styled(
+            entry.display_uptime(),
+            Style::default().fg(theme::TEXT_BRIGHT),
+        ),
+    ];
+
+    if let Some(parent) = entry.display_parent() {
+        meta_spans.push(Span::styled(
+            "   Parent: ",
+            Style::default().fg(Color::Gray),
+        ));
+        meta_spans.push(Span::styled(
+            parent,
+            Style::default().fg(theme::TEXT_BRIGHT),
+        ));
+    }
+
     let lines = vec![
         Line::from(vec![
             Span::styled("Directory: ", Style::default().fg(Color::Gray)),
@@ -359,27 +394,7 @@ fn render_details(frame: &mut Frame, app: &App, palette: Palette, area: Rect) {
             Span::styled("Command:   ", Style::default().fg(Color::Gray)),
             Span::styled(&entry.command, Style::default().fg(Color::White)),
         ]),
-        Line::from(vec![
-            Span::styled("Bind: ", Style::default().fg(Color::Gray)),
-            Span::styled(entry.display_bind(), Style::default().fg(palette.accent)),
-            Span::styled("   User: ", Style::default().fg(Color::Gray)),
-            Span::styled(&entry.user, Style::default().fg(theme::TEXT_BRIGHT)),
-            Span::styled("   CPU: ", Style::default().fg(Color::Gray)),
-            Span::styled(
-                format!("{:.1}%", entry.cpu_percent),
-                Style::default().fg(theme::TEXT_BRIGHT),
-            ),
-            Span::styled("   RAM: ", Style::default().fg(Color::Gray)),
-            Span::styled(
-                entry.display_memory(),
-                Style::default().fg(theme::TEXT_BRIGHT),
-            ),
-            Span::styled("   Uptime: ", Style::default().fg(Color::Gray)),
-            Span::styled(
-                entry.display_uptime(),
-                Style::default().fg(theme::TEXT_BRIGHT),
-            ),
-        ]),
+        Line::from(meta_spans),
     ];
 
     let paragraph = Paragraph::new(lines).block(block).wrap(Wrap { trim: true });
@@ -424,6 +439,8 @@ fn render_footer(frame: &mut Frame, app: &App, palette: Palette, area: Rect) {
         Span::raw(" Restart  "),
         Span::styled("[o]", palette.key_style()),
         Span::raw(" Open  "),
+        Span::styled("[y]", palette.key_style()),
+        Span::raw(" Copy  "),
         Span::styled("[/]", palette.key_style()),
         Span::raw(" Search  "),
         Span::styled("[S/v]", palette.key_style()),
@@ -606,6 +623,12 @@ fn render_help_modal(frame: &mut Frame, palette: Palette, area: Rect) {
         help_line(palette, "X", "Force kill (SIGKILL, with confirmation)"),
         help_line(palette, "R", "Restart process in original directory"),
         help_line(palette, "o", "Open http://localhost:<port> in browser"),
+        help_line(palette, "y", "Copy http://localhost:<port> to clipboard"),
+        help_line(
+            palette,
+            "Mouse",
+            "Click row to select / scroll wheel to move",
+        ),
         help_line(
             palette,
             "/",

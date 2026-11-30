@@ -11,8 +11,12 @@ use std::io;
 use std::time::Duration;
 
 use anyhow::{anyhow, Result};
-use clap::{Parser, Subcommand};
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use clap::{CommandFactory, Parser, Subcommand};
+use clap_complete::{generate, Shell};
+use crossterm::event::{
+    self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind,
+    KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use crossterm::execute;
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
@@ -99,6 +103,26 @@ enum Commands {
         yes: bool,
     },
 
+    /// Check whether a port is free (exit 0) or occupied (exit 1)
+    Check {
+        /// Port number to check
+        port: u16,
+
+        /// Include UDP sockets
+        #[arg(short = 'u', long = "udp")]
+        udp: bool,
+
+        /// Suppress output (useful in scripts)
+        #[arg(short = 'q', long = "quiet")]
+        quiet: bool,
+    },
+
+    /// Generate shell completion scripts (bash, zsh, fish, powershell, elvish)
+    Completions {
+        /// Target shell
+        shell: Shell,
+    },
+
     /// Generate a default configuration file at ~/.config/portonf/config.toml
     InitConfig,
 }
@@ -118,6 +142,14 @@ fn main() -> Result<()> {
                 udp,
                 yes,
             } => run_kill_mode(scanner.as_mut(), &ports, force, udp, yes),
+            Commands::Check { port, udp, quiet } => {
+                run_check_mode(scanner.as_mut(), port, udp, quiet)
+            }
+            Commands::Completions { shell } => {
+                let mut cmd = Cli::command();
+                generate(shell, &mut cmd, "portonf", &mut io::stdout());
+                Ok(())
+            }
             Commands::InitConfig => {
                 let path = AppConfig::write_default_file()?;
                 println!("Created default config at {}", path.display());
@@ -212,6 +244,9 @@ fn run_find_mode(
         println!("Project:   {}", e.display_project());
         println!("Type:      {}", e.category.label());
         println!("Process:   {} (PID {})", e.process_name, e.pid);
+        if let Some(parent) = e.display_parent() {
+            println!("Parent:    {parent}");
+        }
         println!("User:      {}", e.user);
         println!("Bind:      {}", e.display_bind());
         println!(
@@ -227,6 +262,36 @@ fn run_find_mode(
     }
 
     Ok(())
+}
+
+fn run_check_mode(
+    scanner: &mut dyn PortScanner,
+    port: u16,
+    include_udp: bool,
+    quiet: bool,
+) -> Result<()> {
+    let entries = scanner.scan_enriched(include_udp)?;
+    let matches: Vec<_> = entries.iter().filter(|e| e.port == port).collect();
+
+    if matches.is_empty() {
+        if !quiet {
+            println!("Port {port} is available.");
+        }
+        return Ok(());
+    }
+
+    if !quiet {
+        for e in &matches {
+            eprintln!(
+                "Port {} ({}) is in use by {} (PID {})",
+                e.port,
+                e.protocol,
+                e.display_project(),
+                e.pid
+            );
+        }
+    }
+    std::process::exit(1);
 }
 
 fn run_kill_mode(
@@ -311,7 +376,7 @@ fn truncate_plain(s: &str, max: usize) -> String {
 fn run_tui(scanner: &mut dyn PortScanner, cli: Cli, config: &AppConfig) -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen)?;
+    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
@@ -329,7 +394,11 @@ fn run_tui(scanner: &mut dyn PortScanner, cli: Cli, config: &AppConfig) -> Resul
 
     // Always restore terminal state cleanly, even on error
     disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+    execute!(
+        terminal.backend_mut(),
+        LeaveAlternateScreen,
+        DisableMouseCapture
+    )?;
     terminal.show_cursor()?;
 
     res
@@ -351,10 +420,14 @@ fn event_loop(
             .min(Duration::from_millis(200));
 
         if event::poll(timeout)? {
-            if let Event::Key(key) = event::read()? {
-                if key.kind == KeyEventKind::Press {
+            match event::read()? {
+                Event::Key(key) if key.kind == KeyEventKind::Press => {
                     handle_key(app, key, scanner);
                 }
+                Event::Mouse(mouse) => {
+                    handle_mouse(app, mouse);
+                }
+                _ => {}
             }
         }
 
@@ -368,6 +441,21 @@ fn event_loop(
     }
 
     Ok(())
+}
+
+fn handle_mouse(app: &mut App, mouse: MouseEvent) {
+    if app.show_help || app.pending_kill.is_some() || app.pending_restart.is_some() {
+        return;
+    }
+
+    match mouse.kind {
+        MouseEventKind::ScrollDown => app.select_next(),
+        MouseEventKind::ScrollUp => app.select_prev(),
+        MouseEventKind::Down(MouseButton::Left) => {
+            app.select_at_mouse_row(mouse.column, mouse.row);
+        }
+        _ => {}
+    }
 }
 
 fn handle_key(app: &mut App, key: KeyEvent, scanner: &mut dyn PortScanner) {
@@ -461,6 +549,7 @@ fn handle_key(app: &mut App, key: KeyEvent, scanner: &mut dyn PortScanner) {
         KeyCode::Char('X') => app.request_kill(KillSignal::ForceKill, scanner),
         KeyCode::Char('R') => app.request_restart(),
         KeyCode::Char('o') => app.open_selected_in_browser(),
+        KeyCode::Char('y') => app.copy_selected_url(),
         KeyCode::Char('/') => app.input_mode = InputMode::Search,
         KeyCode::Char('S') => app.cycle_sort(),
         KeyCode::Char('v') => app.reverse_sort(),

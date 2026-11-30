@@ -1,16 +1,19 @@
 [package]
 name = "portonf"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
-description = "Interactive terminal UI for inspecting and managing active network ports and developer processes"
+description = "Cross-platform terminal UI (TUI) to inspect active ports, detect developer projects, and safely stop processes"
 license = "MIT"
+readme = "README.md"
 repository = "https://github.com/eemirhanzeyrek/portonf"
 keywords = ["tui", "port", "process", "cli", "devtools"]
 categories = ["command-line-utilities", "development-tools"]
+exclude = [".github/", "assets/", "Formula/", "install.sh"]
 
 [dependencies]
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
+clap_complete = "4.5"
 crossterm = "0.28"
 ratatui = "0.29"
 serde_json = "1.0"
