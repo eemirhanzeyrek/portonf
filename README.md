@@ -134,6 +134,7 @@ portonf/
 ├── Cargo.toml                  # Crate manifest, dependencies & optimized release profile
 ├── Cargo.lock                  # Reproducible dependency lockfile
 ├── README.md                   # Documentation
+├── CHANGELOG.md                # Release history (Keep a Changelog)
 ├── LICENSE                     # MIT License
 ├── .gitignore                  # Build, OS, IDE & secret exclusions
 ├── .github/

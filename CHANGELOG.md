@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.2.0] - 2026-11-30
+
+### Added
+- Native Linux port scanner reading `/proc/net/{tcp,tcp6,udp,udp6}` and `/proc/<pid>/fd` socket inodes directly in Rust with POSIX signal control (`src/platform/linux.rs`).
+- Native Windows port scanner using Win32 IP Helper API (`GetExtendedTcpTable`, `GetExtendedUdpTable`) via `windows-sys` and safe `TerminateProcess` handling (`src/platform/windows.rs`).
+- Cross-platform system process filtering for Linux (`systemd-resolved`, `avahi-daemon`, `sshd`) and Windows (`System`, `svchost.exe`, `lsass.exe`).
+- Multi-platform GitHub Actions CI matrix (`macos-latest`, `ubuntu-latest`, `windows-latest`).
+- Automated multi-platform GitHub Release workflow publishing binaries and SHA-256 checksums for macOS (Apple Silicon & Intel), Linux (x86_64), and Windows (x86_64).
+
+### Changed
+- Updated `README.md` with badges, usage examples, platform support matrix, and full repository tree.
+
+## [0.1.0] - 2026-11-30
+
+### Added
+- Initial macOS interactive TUI built with Rust, Ratatui, Crossterm, and `sysinfo`.
+- Smart project and framework detection from `package.json`, `Cargo.toml`, `go.mod`, `pyproject.toml`, and `.git`.
+- Safe default hiding of macOS system background services (`ControlCenter`, `rapportd`, `mDNSResponder`, `AirPlayXPCHelper`) with one-key toggle (`s`) and safety confirmation modals.
+- Live search (`/`), category filtering (`Tab`), TCP `LISTEN` + optional UDP toggle (`u`), multi-select bulk cleanup (`Space`), graceful `SIGTERM` (`x`), and force `SIGKILL` (`X`).
+- Process details panel showing working directory, full command, bind address, user, CPU %, RAM usage, and uptime.
+- Non-interactive plain-text `--list` CLI mode.
+
+[0.2.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/eemirhanzeyrek/portonf/releases/tag/v0.1.0
