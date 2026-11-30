@@ -36,7 +36,13 @@
 
 ## Installation
 
-### Quick Install (macOS & Linux)
+### Homebrew (macOS & Linux)
+
+```bash
+brew install eemirhanzeyrek/tap/portonf
+```
+
+### Quick Install Script (macOS & Linux)
 
 Downloads the latest verified release binary and installs it to `/usr/local/bin` (or `~/.local/bin`):
 
@@ -52,14 +58,6 @@ Download the latest release archive for your platform from [GitHub Releases](htt
 - **macOS (Intel):** `portonf-v0.5.0-x86_64-apple-darwin.tar.gz`
 - **Linux (x86_64):** `portonf-v0.5.0-x86_64-unknown-linux-gnu.tar.gz`
 - **Windows (x86_64):** `portonf-v0.5.0-x86_64-pc-windows-msvc.zip`
-
-### Homebrew (macOS / Linux)
-
-A ready-to-use Homebrew formula is included in `Formula/portonf.rb`:
-
-```bash
-brew install --build-from-source Formula/portonf.rb
-```
 
 ### Build from Source (Rust / Cargo)
 
