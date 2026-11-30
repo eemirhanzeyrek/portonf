@@ -118,6 +118,7 @@ pub struct PortEntry {
     pub process_name: String,
     pub user: String,
     pub command: String,
+    pub cmd_args: Vec<String>,
     pub cwd: Option<PathBuf>,
     pub project_name: Option<String>,
     pub framework: Option<String>,
@@ -161,6 +162,35 @@ impl PortEntry {
 
     pub fn display_uptime(&self) -> String {
         format_duration(self.uptime_secs)
+    }
+
+    /// Whether this process can be safely restarted in place by `portonf`.
+    pub fn is_restartable(&self) -> bool {
+        !self.is_system
+            && self.category != ProcessCategory::Container
+            && self.cwd.is_some()
+            && !self.cmd_args.is_empty()
+    }
+
+    /// Serialize this entry to a structured JSON object for `--json` CLI output.
+    pub fn to_json_value(&self) -> serde_json::Value {
+        serde_json::json!({
+            "port": self.port,
+            "protocol": self.protocol.to_string(),
+            "bind_addresses": self.bind_addresses,
+            "pid": self.pid,
+            "process": self.process_name,
+            "user": self.user,
+            "project": self.project_name,
+            "framework": self.framework,
+            "category": self.category.label(),
+            "is_system": self.is_system,
+            "cwd": self.cwd.as_ref().map(|p| p.display().to_string()),
+            "command": self.command,
+            "memory_bytes": self.memory_bytes,
+            "cpu_percent": (self.cpu_percent * 10.0).round() / 10.0,
+            "uptime_secs": self.uptime_secs,
+        })
     }
 }
 

@@ -48,6 +48,8 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         render_help_modal(frame, area);
     } else if app.pending_kill.is_some() {
         render_confirm_modal(frame, app, area);
+    } else if app.pending_restart.is_some() {
+        render_restart_modal(frame, app, area);
     }
 }
 
@@ -386,9 +388,11 @@ fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
         Span::styled("[Space]", theme::key_style()),
         Span::raw(" Select  "),
         Span::styled("[x]", theme::key_style()),
-        Span::raw(" Stop (SIGTERM)  "),
+        Span::raw(" Stop  "),
         Span::styled("[X]", theme::key_style()),
-        Span::raw(" Force Kill (SIGKILL)  "),
+        Span::raw(" Force Kill  "),
+        Span::styled("[R]", theme::key_style()),
+        Span::raw(" Restart  "),
         Span::styled("[/]", theme::key_style()),
         Span::raw(" Search  "),
         Span::styled("[s]", theme::key_style()),
@@ -489,6 +493,70 @@ fn render_confirm_modal(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(modal, popup);
 }
 
+fn render_restart_modal(frame: &mut Frame, app: &App, area: Rect) {
+    let Some(ref entry) = app.pending_restart else {
+        return;
+    };
+
+    let popup = centered_rect(64, 42, area);
+    frame.render_widget(Clear, popup);
+
+    let cwd_str = entry
+        .cwd
+        .as_ref()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+
+    let lines = vec![
+        Line::from(vec![
+            Span::raw("Stop and relaunch "),
+            Span::styled(
+                entry.display_project(),
+                Style::default()
+                    .fg(theme::TEXT_BRIGHT)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!(" (Port {}, PID {})?", entry.port, entry.pid)),
+        ]),
+        Line::raw(""),
+        Line::from(vec![
+            Span::styled("  Directory: ", Style::default().fg(Color::Gray)),
+            Span::styled(cwd_str, Style::default().fg(theme::ACCENT)),
+        ]),
+        Line::from(vec![
+            Span::styled("  Command:   ", Style::default().fg(Color::Gray)),
+            Span::styled(&entry.command, Style::default().fg(theme::TEXT_BRIGHT)),
+        ]),
+        Line::raw(""),
+        Line::from(Span::styled(
+            "  Note: Relaunched detached in the background (stdout/stderr detached).",
+            Style::default().fg(theme::TEXT_MUTED),
+        )),
+        Line::raw(""),
+        Line::from(vec![
+            Span::styled(
+                "[y / Enter]",
+                Style::default()
+                    .fg(theme::SUCCESS)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(" Restart    "),
+            Span::styled("[n / Esc]", theme::key_style()),
+            Span::raw(" Cancel"),
+        ]),
+    ];
+
+    let block = Block::default()
+        .title(" Confirm Process Restart ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(theme::BORDER_ACTIVE));
+
+    let modal = Paragraph::new(lines)
+        .block(block)
+        .wrap(Wrap { trim: false });
+    frame.render_widget(modal, popup);
+}
+
 fn render_help_modal(frame: &mut Frame, area: Rect) {
     let popup = centered_rect(58, 56, area);
     frame.render_widget(Clear, popup);
@@ -505,6 +573,7 @@ fn render_help_modal(frame: &mut Frame, area: Rect) {
         help_line("c", "Clear multi-selection"),
         help_line("x / Enter", "Gracefully terminate (SIGTERM)"),
         help_line("X", "Force kill (SIGKILL, with confirmation)"),
+        help_line("R", "Restart process in original directory"),
         help_line("/", "Filter by port, project, process, PID, or command"),
         help_line("s", "Toggle system/OS background ports"),
         help_line("u", "Toggle UDP sockets"),

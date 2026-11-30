@@ -21,15 +21,14 @@
 2. **Safe System Process Filtering**
    - Hides critical OS background services by default across macOS (`ControlCenter`, `rapportd`, `mDNSResponder`, `AirPlayXPCHelper`), Linux (`systemd-resolved`, `avahi-daemon`, `sshd`), and Windows (`System`, `svchost.exe`, `lsass.exe`) to prevent accidental termination.
    - Press `s` to toggle system ports on anytime. Attempting to signal a system or root-owned process always triggers an explicit confirmation dialog.
-3. **Interactive TUI & Bulk Process Control (`src/ui/`, `src/app.rs`)**
+3. **Interactive TUI, Process Restart & Bulk Control (`src/ui/`, `src/app.rs`)**
    - Navigate with arrow keys or Vim bindings (`j` / `k`, `g` / `G`), filter live by port, project, process, PID, or command (`/`), and cycle categories (`Tab`).
    - Focuses on TCP `LISTEN` ports by default, with an optional UDP toggle (`u`).
-   - Send graceful `SIGTERM` (`x` / `Enter`), force kill with `SIGKILL` (`X`, with confirmation), or mark multiple ports with `Space` for bulk cleanup.
-4. **Live Resource & Process Details**
-   - Continuously refreshes every 2 seconds (configurable) while keeping your cursor locked to the selected process.
-   - Bottom inspection panel shows working directory, full launch command, bind address (with IPv4/IPv6 deduplication), user, CPU %, RAM usage, and uptime.
-5. **Non-Interactive List Mode (`--list`)**
-   - Run `portonf --list` for a clean plain-text table suitable for quick terminal checks, piping, or shell scripts.
+   - Send graceful `SIGTERM` (`x` / `Enter`), force kill with `SIGKILL` (`X`, with confirmation), restart developer processes in their original working directory (`R`, with confirmation), or mark multiple ports with `Space` for bulk cleanup.
+4. **Docker & Container Port Mapping (`src/docker.rs`)**
+   - Automatically detects published Docker/OrbStack container ports and displays the real container name and image (e.g., `my-postgres-1 (Docker · postgres:16)`) instead of a generic proxy process.
+5. **Quick CLI Subcommands & JSON Output**
+   - Use `portonf find <PORT>`, `portonf kill <PORT>...`, and `portonf list --json` directly from the terminal or scripts without entering the TUI.
 
 ---
 
@@ -39,16 +38,16 @@
 
 Download the latest release archive for your platform from [GitHub Releases](https://github.com/eemirhanzeyrek/portonf/releases):
 
-- **macOS (Apple Silicon):** `portonf-v0.2.0-aarch64-apple-darwin.tar.gz`
-- **macOS (Intel):** `portonf-v0.2.0-x86_64-apple-darwin.tar.gz`
-- **Linux (x86_64):** `portonf-v0.2.0-x86_64-unknown-linux-gnu.tar.gz`
-- **Windows (x86_64):** `portonf-v0.2.0-x86_64-pc-windows-msvc.zip`
+- **macOS (Apple Silicon):** `portonf-v0.3.0-aarch64-apple-darwin.tar.gz`
+- **macOS (Intel):** `portonf-v0.3.0-x86_64-apple-darwin.tar.gz`
+- **Linux (x86_64):** `portonf-v0.3.0-x86_64-unknown-linux-gnu.tar.gz`
+- **Windows (x86_64):** `portonf-v0.3.0-x86_64-pc-windows-msvc.zip`
 
 Example (macOS / Linux):
 
 ```bash
-tar -xzf portonf-v0.2.0-aarch64-apple-darwin.tar.gz
-cd portonf-v0.2.0-aarch64-apple-darwin
+tar -xzf portonf-v0.3.0-aarch64-apple-darwin.tar.gz
+cd portonf-v0.3.0-aarch64-apple-darwin
 sudo mv portonf /usr/local/bin/
 ```
 
@@ -80,20 +79,23 @@ Launch the interactive TUI:
 portonf
 ```
 
-### CLI Options
+### CLI Commands & Options
 
 ```bash
-# Start with system/OS background ports visible
-portonf --all
+# List active ports in plain text or JSON
+portonf list
+portonf list --all --udp --json
 
-# Include UDP sockets alongside TCP LISTEN ports
-portonf --udp
+# Inspect what is running on a specific port
+portonf find 3000
+portonf find 5432 --json
 
-# Print active ports once in plain text and exit
-portonf --list
+# Terminate process(es) on one or more ports
+portonf kill 3000
+portonf kill 3000 8080 --force
 
-# Custom auto-refresh interval (in milliseconds, default: 2000)
-portonf --interval 1000
+# Launch TUI with custom startup options
+portonf --all --udp --interval 1000
 ```
 
 #### Example `--list` Output
@@ -117,6 +119,7 @@ PORT    PROTO PROJECT / CONTEXT            TYPE       PROCESS         PID      R
 | `c` | Clear multi-selection |
 | `x` / `Enter` | Gracefully terminate (`SIGTERM`) |
 | `X` | Force kill (`SIGKILL`, with confirmation) |
+| `R` | Restart process in original directory (with confirmation) |
 | `/` | Live search by port, project, process, PID, or command |
 | `s` | Toggle system/OS background ports |
 | `u` | Toggle UDP sockets |
@@ -146,6 +149,7 @@ portonf/
     ├── app.rs                  # Application state, filtering, multi-select & kill workflow
     ├── model.rs                # Domain types (PortEntry, Protocol, ProcessCategory, KillSignal)
     ├── context.rs              # Project/framework manifest detection & system process classifier
+    ├── docker.rs               # Docker/OrbStack container port mapping via `docker ps`
     ├── ui/
     │   ├── mod.rs              # Ratatui layout, table, detail pane, search bar & modals
     │   └── theme.rs            # Color palette and widget styles

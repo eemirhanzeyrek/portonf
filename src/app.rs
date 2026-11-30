@@ -38,6 +38,7 @@ pub struct App {
     pub search_query: String,
     pub show_help: bool,
     pub pending_kill: Option<PendingKill>,
+    pub pending_restart: Option<PortEntry>,
     pub status: Option<StatusMessage>,
     pub should_quit: bool,
     pub last_refresh: Instant,
@@ -57,6 +58,7 @@ impl App {
             search_query: String::new(),
             show_help: false,
             pending_kill: None,
+            pending_restart: None,
             status: None,
             should_quit: false,
             last_refresh: Instant::now(),
@@ -66,7 +68,7 @@ impl App {
     pub fn refresh(&mut self, scanner: &mut dyn PortScanner) {
         let prev_key = self.selected_entry().map(|e| e.key());
 
-        match scanner.scan(self.include_udp) {
+        match scanner.scan_enriched(self.include_udp) {
             Ok(entries) => {
                 // Prune any marked items that no longer exist
                 let live_keys: HashSet<PortKey> = entries.iter().map(|e| e.key()).collect();
@@ -258,6 +260,54 @@ impl App {
 
     pub fn cancel_pending_kill(&mut self) {
         self.pending_kill = None;
+    }
+
+    /// Request restarting the currently highlighted developer process (with confirmation).
+    pub fn request_restart(&mut self) {
+        let Some(entry) = self.selected_entry().cloned() else {
+            return;
+        };
+
+        if !entry.is_restartable() {
+            self.set_status(
+                format!(
+                    "Cannot restart {} (PID {}): system, container, or missing cwd/command",
+                    entry.process_name, entry.pid
+                ),
+                true,
+            );
+            return;
+        }
+
+        self.pending_restart = Some(entry);
+    }
+
+    pub fn confirm_pending_restart(&mut self, scanner: &mut dyn PortScanner) {
+        let Some(entry) = self.pending_restart.take() else {
+            return;
+        };
+
+        match scanner.restart_process(&entry) {
+            Ok(new_pid) => {
+                self.set_status(
+                    format!(
+                        "Restarted {} (old PID {} -> new PID {})",
+                        entry.display_project(),
+                        entry.pid,
+                        new_pid
+                    ),
+                    false,
+                );
+                self.refresh(scanner);
+            }
+            Err(err) => {
+                self.set_status(format!("Restart failed: {err}"), true);
+            }
+        }
+    }
+
+    pub fn cancel_pending_restart(&mut self) {
+        self.pending_restart = None;
     }
 
     fn execute_kill(

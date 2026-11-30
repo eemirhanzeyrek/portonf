@@ -1,14 +1,16 @@
 mod app;
 mod context;
+mod docker;
 mod model;
 mod platform;
 mod ui;
 
+use std::collections::HashSet;
 use std::io;
 use std::time::Duration;
 
-use anyhow::Result;
-use clap::Parser;
+use anyhow::{anyhow, Result};
+use clap::{Parser, Subcommand};
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::execute;
 use crossterm::terminal::{
@@ -25,6 +27,9 @@ use crate::platform::{current_scanner, PortScanner};
 #[derive(Parser, Debug)]
 #[command(name = "portonf", version, about)]
 struct Cli {
+    #[command(subcommand)]
+    command: Option<Commands>,
+
     /// Show system/OS background ports on startup (hidden by default)
     #[arg(short = 'a', long = "all")]
     all: bool,
@@ -42,23 +47,98 @@ struct Cli {
     interval_ms: u64,
 }
 
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// List active ports in plain text or JSON
+    List {
+        /// Include system/OS background ports
+        #[arg(short = 'a', long = "all")]
+        all: bool,
+
+        /// Include UDP sockets
+        #[arg(short = 'u', long = "udp")]
+        udp: bool,
+
+        /// Output as formatted JSON
+        #[arg(long = "json")]
+        json: bool,
+    },
+
+    /// Inspect what process is listening on a specific port
+    Find {
+        /// Port number to inspect
+        port: u16,
+
+        /// Include UDP sockets
+        #[arg(short = 'u', long = "udp")]
+        udp: bool,
+
+        /// Output as formatted JSON
+        #[arg(long = "json")]
+        json: bool,
+    },
+
+    /// Terminate process(es) listening on one or more ports
+    Kill {
+        /// One or more port numbers to terminate
+        #[arg(required = true)]
+        ports: Vec<u16>,
+
+        /// Force kill with SIGKILL instead of graceful SIGTERM
+        #[arg(short = 'f', long = "force")]
+        force: bool,
+
+        /// Include UDP sockets when matching ports
+        #[arg(short = 'u', long = "udp")]
+        udp: bool,
+
+        /// Allow terminating system/root processes without safety refusal
+        #[arg(short = 'y', long = "yes")]
+        yes: bool,
+    },
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let mut scanner = current_scanner();
 
+    if let Some(cmd) = cli.command {
+        return match cmd {
+            Commands::List { all, udp, json } => run_list_mode(scanner.as_mut(), all, udp, json),
+            Commands::Find { port, udp, json } => run_find_mode(scanner.as_mut(), port, udp, json),
+            Commands::Kill {
+                ports,
+                force,
+                udp,
+                yes,
+            } => run_kill_mode(scanner.as_mut(), &ports, force, udp, yes),
+        };
+    }
+
     if cli.list {
-        return run_list_mode(scanner.as_mut(), cli.all, cli.udp);
+        return run_list_mode(scanner.as_mut(), cli.all, cli.udp, false);
     }
 
     run_tui(scanner.as_mut(), cli)
 }
 
-fn run_list_mode(scanner: &mut dyn PortScanner, show_all: bool, include_udp: bool) -> Result<()> {
-    let entries = scanner.scan(include_udp)?;
+fn run_list_mode(
+    scanner: &mut dyn PortScanner,
+    show_all: bool,
+    include_udp: bool,
+    json: bool,
+) -> Result<()> {
+    let entries = scanner.scan_enriched(include_udp)?;
     let visible: Vec<_> = entries
         .iter()
         .filter(|e| show_all || !e.is_system)
         .collect();
+
+    if json {
+        let payload: Vec<_> = visible.iter().map(|e| e.to_json_value()).collect();
+        println!("{}", serde_json::to_string_pretty(&payload)?);
+        return Ok(());
+    }
 
     if visible.is_empty() {
         println!("No active listening ports found.");
@@ -85,6 +165,121 @@ fn run_list_mode(scanner: &mut dyn PortScanner, show_all: bool, include_udp: boo
         );
     }
 
+    Ok(())
+}
+
+fn run_find_mode(
+    scanner: &mut dyn PortScanner,
+    port: u16,
+    include_udp: bool,
+    json: bool,
+) -> Result<()> {
+    let entries = scanner.scan_enriched(include_udp)?;
+    let matches: Vec<_> = entries.iter().filter(|e| e.port == port).collect();
+
+    if json {
+        let payload: Vec<_> = matches.iter().map(|e| e.to_json_value()).collect();
+        println!("{}", serde_json::to_string_pretty(&payload)?);
+        return Ok(());
+    }
+
+    if matches.is_empty() {
+        println!("No active process listening on port {port}.");
+        return Ok(());
+    }
+
+    for (idx, e) in matches.iter().enumerate() {
+        if idx > 0 {
+            println!("{}", "-".repeat(60));
+        }
+        println!("Port:      {} ({})", e.port, e.protocol);
+        println!("Project:   {}", e.display_project());
+        println!("Type:      {}", e.category.label());
+        println!("Process:   {} (PID {})", e.process_name, e.pid);
+        println!("User:      {}", e.user);
+        println!("Bind:      {}", e.display_bind());
+        println!(
+            "Resources: {} RAM | {:.1}% CPU | Uptime {}",
+            e.display_memory(),
+            e.cpu_percent,
+            e.display_uptime()
+        );
+        if let Some(ref cwd) = e.cwd {
+            println!("Directory: {}", cwd.display());
+        }
+        println!("Command:   {}", e.command);
+    }
+
+    Ok(())
+}
+
+fn run_kill_mode(
+    scanner: &mut dyn PortScanner,
+    ports: &[u16],
+    force: bool,
+    include_udp: bool,
+    allow_system: bool,
+) -> Result<()> {
+    let entries = scanner.scan_enriched(include_udp)?;
+    let target_ports: HashSet<u16> = ports.iter().copied().collect();
+    let matches: Vec<_> = entries
+        .iter()
+        .filter(|e| target_ports.contains(&e.port))
+        .collect();
+
+    if matches.is_empty() {
+        let list: Vec<String> = ports.iter().map(|p| p.to_string()).collect();
+        return Err(anyhow!(
+            "No active process found on port(s): {}",
+            list.join(", ")
+        ));
+    }
+
+    let signal = if force {
+        KillSignal::ForceKill
+    } else {
+        KillSignal::Terminate
+    };
+
+    let mut seen_pids = HashSet::new();
+    let mut had_error = false;
+
+    for entry in matches {
+        if !seen_pids.insert(entry.pid) {
+            continue;
+        }
+        if entry.is_system && !allow_system {
+            eprintln!(
+                "Refusing to stop system process {} (PID {}) on port {}. Pass --yes to override.",
+                entry.process_name, entry.pid, entry.port
+            );
+            had_error = true;
+            continue;
+        }
+
+        match scanner.kill_process(entry.pid, signal) {
+            Ok(()) => {
+                println!(
+                    "Sent {} to {} (PID {}) on port {}",
+                    signal.name(),
+                    entry.display_project(),
+                    entry.pid,
+                    entry.port
+                );
+            }
+            Err(err) => {
+                eprintln!(
+                    "Failed to stop PID {} on port {}: {err}",
+                    entry.pid, entry.port
+                );
+                had_error = true;
+            }
+        }
+    }
+
+    if had_error {
+        return Err(anyhow!("One or more processes could not be terminated"));
+    }
     Ok(())
 }
 
@@ -142,7 +337,10 @@ fn event_loop(
         }
 
         // Pause background refresh while confirmation modal is open
-        if app.pending_kill.is_none() && app.last_refresh.elapsed() >= refresh_interval {
+        if app.pending_kill.is_none()
+            && app.pending_restart.is_none()
+            && app.last_refresh.elapsed() >= refresh_interval
+        {
             app.refresh(scanner);
         }
     }
@@ -182,7 +380,21 @@ fn handle_key(app: &mut App, key: KeyEvent, scanner: &mut dyn PortScanner) {
         return;
     }
 
-    // 3. Search input mode
+    // 3. Restart confirmation modal active
+    if app.pending_restart.is_some() {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                app.confirm_pending_restart(scanner);
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                app.cancel_pending_restart();
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    // 4. Search input mode
     if app.input_mode == InputMode::Search {
         match key.code {
             KeyCode::Enter => {
@@ -206,7 +418,7 @@ fn handle_key(app: &mut App, key: KeyEvent, scanner: &mut dyn PortScanner) {
         return;
     }
 
-    // 4. Normal navigation mode
+    // 5. Normal navigation mode
     match key.code {
         KeyCode::Char('q') => app.should_quit = true,
         KeyCode::Esc => {
@@ -225,6 +437,7 @@ fn handle_key(app: &mut App, key: KeyEvent, scanner: &mut dyn PortScanner) {
         KeyCode::Char('c') => app.clear_marks(),
         KeyCode::Char('x') | KeyCode::Enter => app.request_kill(KillSignal::Terminate, scanner),
         KeyCode::Char('X') => app.request_kill(KillSignal::ForceKill, scanner),
+        KeyCode::Char('R') => app.request_restart(),
         KeyCode::Char('/') => app.input_mode = InputMode::Search,
         KeyCode::Char('s') => app.toggle_system(),
         KeyCode::Char('u') => app.toggle_udp(scanner),

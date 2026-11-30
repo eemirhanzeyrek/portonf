@@ -89,6 +89,7 @@ impl PortScanner for WindowsScanner {
             let (
                 process_name,
                 command,
+                cmd_args,
                 user,
                 cwd,
                 exe_path,
@@ -118,6 +119,7 @@ impl PortScanner for WindowsScanner {
                 (
                     name,
                     full_cmd,
+                    cmd_parts,
                     user,
                     cwd,
                     exe,
@@ -134,6 +136,7 @@ impl PortScanner for WindowsScanner {
                 (
                     fallback.clone(),
                     fallback,
+                    Vec::new(),
                     if pid <= 4 {
                         "SYSTEM".to_string()
                     } else {
@@ -163,6 +166,7 @@ impl PortScanner for WindowsScanner {
                 process_name,
                 user,
                 command,
+                cmd_args,
                 cwd,
                 project_name: ctx.project_name,
                 framework: ctx.framework,

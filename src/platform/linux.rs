@@ -99,42 +99,52 @@ impl PortScanner for LinuxScanner {
             let user = self.resolve_user(uid);
             let sys_proc = self.sys.process(Pid::from_u32(pid));
 
-            let (process_name, command, cwd, exe_path, memory_bytes, cpu_percent, uptime_secs) =
-                if let Some(proc_info) = sys_proc {
-                    let name = proc_info.name().to_string_lossy().to_string();
-                    let cmd_parts: Vec<String> = proc_info
-                        .cmd()
-                        .iter()
-                        .map(|s| s.to_string_lossy().to_string())
-                        .collect();
-                    let full_cmd = if cmd_parts.is_empty() {
-                        name.clone()
-                    } else {
-                        cmd_parts.join(" ")
-                    };
-                    let cwd: Option<PathBuf> = proc_info.cwd().map(|p| p.to_path_buf());
-                    let exe: Option<PathBuf> = proc_info.exe().map(|p| p.to_path_buf());
-
-                    (
-                        name,
-                        full_cmd,
-                        cwd,
-                        exe,
-                        proc_info.memory(),
-                        proc_info.cpu_usage(),
-                        proc_info.run_time(),
-                    )
+            let (
+                process_name,
+                command,
+                cmd_args,
+                cwd,
+                exe_path,
+                memory_bytes,
+                cpu_percent,
+                uptime_secs,
+            ) = if let Some(proc_info) = sys_proc {
+                let name = proc_info.name().to_string_lossy().to_string();
+                let cmd_parts: Vec<String> = proc_info
+                    .cmd()
+                    .iter()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .collect();
+                let full_cmd = if cmd_parts.is_empty() {
+                    name.clone()
                 } else {
-                    (
-                        format!("pid-{pid}"),
-                        format!("pid-{pid}"),
-                        None,
-                        None,
-                        0,
-                        0.0,
-                        0,
-                    )
+                    cmd_parts.join(" ")
                 };
+                let cwd: Option<PathBuf> = proc_info.cwd().map(|p| p.to_path_buf());
+                let exe: Option<PathBuf> = proc_info.exe().map(|p| p.to_path_buf());
+
+                (
+                    name,
+                    full_cmd,
+                    cmd_parts,
+                    cwd,
+                    exe,
+                    proc_info.memory(),
+                    proc_info.cpu_usage(),
+                    proc_info.run_time(),
+                )
+            } else {
+                (
+                    format!("pid-{pid}"),
+                    format!("pid-{pid}"),
+                    Vec::new(),
+                    None,
+                    None,
+                    0,
+                    0.0,
+                    0,
+                )
+            };
 
             let ctx = detect_context(
                 &process_name,
@@ -152,6 +162,7 @@ impl PortScanner for LinuxScanner {
                 process_name,
                 user,
                 command,
+                cmd_args,
                 cwd,
                 project_name: ctx.project_name,
                 framework: ctx.framework,

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-30
+
+### Added
+- Docker and OrbStack container port mapping (`src/docker.rs`): resolves published host ports to actual container names and images (e.g. `my-postgres-1 (Docker · postgres:16)`).
+- Quick CLI subcommands for non-interactive workflows and scripting:
+  - `portonf find <PORT>` (with `--udp` and `--json`)
+  - `portonf kill <PORT>...` (with `--force`, `--udp`, and `--yes` safety override)
+  - `portonf list` (with `--all`, `--udp`, and `--json`)
+- In-place process restart (`R`) in the TUI with a confirmation modal showing the exact working directory and launch command before stopping and relaunching detached.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added
@@ -27,5 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Process details panel showing working directory, full command, bind address, user, CPU %, RAM usage, and uptime.
 - Non-interactive plain-text `--list` CLI mode.
 
+[0.3.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/eemirhanzeyrek/portonf/releases/tag/v0.1.0

@@ -1,6 +1,6 @@
 [package]
 name = "portonf"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Interactive terminal UI for inspecting and managing active network ports and developer processes"
 license = "MIT"
