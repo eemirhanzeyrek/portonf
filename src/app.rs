@@ -1,8 +1,11 @@
+use std::cmp::Ordering;
 use std::collections::HashSet;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use ratatui::widgets::TableState;
 
+use crate::config::{AppConfig, ThemeName};
 use crate::model::{CategoryFilter, KillSignal, PortEntry, PortKey};
 use crate::platform::PortScanner;
 
@@ -10,6 +13,42 @@ use crate::platform::PortScanner;
 pub enum InputMode {
     Normal,
     Search,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortBy {
+    #[default]
+    Port,
+    Memory,
+    Cpu,
+    Pid,
+    Project,
+}
+
+impl SortBy {
+    pub fn next(self) -> Self {
+        match self {
+            SortBy::Port => SortBy::Memory,
+            SortBy::Memory => SortBy::Cpu,
+            SortBy::Cpu => SortBy::Pid,
+            SortBy::Pid => SortBy::Project,
+            SortBy::Project => SortBy::Port,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SortBy::Port => "Port",
+            SortBy::Memory => "RAM",
+            SortBy::Cpu => "CPU",
+            SortBy::Pid => "PID",
+            SortBy::Project => "Project",
+        }
+    }
+
+    pub fn default_descending(self) -> bool {
+        matches!(self, SortBy::Memory | SortBy::Cpu)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -34,6 +73,11 @@ pub struct App {
     pub show_system: bool,
     pub include_udp: bool,
     pub category_filter: CategoryFilter,
+    pub sort_by: SortBy,
+    pub sort_desc: bool,
+    pub theme: ThemeName,
+    pub ignore_ports: HashSet<u16>,
+    pub ignore_processes: HashSet<String>,
     pub input_mode: InputMode,
     pub search_query: String,
     pub show_help: bool,
@@ -45,7 +89,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(show_system: bool, include_udp: bool) -> Self {
+    pub fn new(show_system: bool, include_udp: bool, config: &AppConfig) -> Self {
         Self {
             entries: Vec::new(),
             filtered_indices: Vec::new(),
@@ -54,6 +98,11 @@ impl App {
             show_system,
             include_udp,
             category_filter: CategoryFilter::All,
+            sort_by: SortBy::Port,
+            sort_desc: false,
+            theme: config.theme,
+            ignore_ports: config.ignore_ports.iter().copied().collect(),
+            ignore_processes: config.ignore_processes.iter().cloned().collect(),
             input_mode: InputMode::Normal,
             search_query: String::new(),
             show_help: false,
@@ -84,15 +133,22 @@ impl App {
         }
     }
 
+    fn is_user_ignored(&self, entry: &PortEntry) -> bool {
+        self.ignore_ports.contains(&entry.port)
+            || self
+                .ignore_processes
+                .contains(&entry.process_name.to_lowercase())
+    }
+
     pub fn rebuild_filtered(&mut self, preserve_key: Option<PortKey>) {
         let query = self.search_query.trim().to_lowercase();
 
-        self.filtered_indices = self
+        let mut indices: Vec<usize> = self
             .entries
             .iter()
             .enumerate()
             .filter(|(_, entry)| {
-                if entry.is_system && !self.show_system {
+                if (entry.is_system || self.is_user_ignored(entry)) && !self.show_system {
                     return false;
                 }
                 if !entry.is_system && !self.category_filter.matches(entry.category) {
@@ -113,6 +169,32 @@ impl App {
             })
             .map(|(idx, _)| idx)
             .collect();
+
+        let sort_by = self.sort_by;
+        let sort_desc = self.sort_desc;
+        indices.sort_by(|&a_idx, &b_idx| {
+            let a = &self.entries[a_idx];
+            let b = &self.entries[b_idx];
+            let ord = match sort_by {
+                SortBy::Port => a.port.cmp(&b.port),
+                SortBy::Memory => a.memory_bytes.cmp(&b.memory_bytes),
+                SortBy::Cpu => a
+                    .cpu_percent
+                    .partial_cmp(&b.cpu_percent)
+                    .unwrap_or(Ordering::Equal),
+                SortBy::Pid => a.pid.cmp(&b.pid),
+                SortBy::Project => a
+                    .display_project()
+                    .to_lowercase()
+                    .cmp(&b.display_project().to_lowercase()),
+            };
+            let ordered = if sort_desc { ord.reverse() } else { ord };
+            ordered
+                .then_with(|| a.port.cmp(&b.port))
+                .then_with(|| a.pid.cmp(&b.pid))
+        });
+
+        self.filtered_indices = indices;
 
         if self.filtered_indices.is_empty() {
             self.table_state.select(None);
@@ -148,7 +230,10 @@ impl App {
         if self.show_system {
             0
         } else {
-            self.entries.iter().filter(|e| e.is_system).count()
+            self.entries
+                .iter()
+                .filter(|e| e.is_system || self.is_user_ignored(e))
+                .count()
         }
     }
 
@@ -216,6 +301,71 @@ impl App {
         let key = self.selected_entry().map(|e| e.key());
         self.category_filter = self.category_filter.next();
         self.rebuild_filtered(key);
+    }
+
+    pub fn cycle_sort(&mut self) {
+        let key = self.selected_entry().map(|e| e.key());
+        self.sort_by = self.sort_by.next();
+        self.sort_desc = self.sort_by.default_descending();
+        self.rebuild_filtered(key);
+        let dir = if self.sort_desc { "desc" } else { "asc" };
+        self.set_status(format!("Sorted by {} ({dir})", self.sort_by.label()), false);
+    }
+
+    pub fn reverse_sort(&mut self) {
+        let key = self.selected_entry().map(|e| e.key());
+        self.sort_desc = !self.sort_desc;
+        self.rebuild_filtered(key);
+        let dir = if self.sort_desc { "desc" } else { "asc" };
+        self.set_status(format!("Sorted by {} ({dir})", self.sort_by.label()), false);
+    }
+
+    pub fn cycle_theme(&mut self) {
+        self.theme = self.theme.next();
+        self.set_status(format!("Theme: {}", self.theme.label()), false);
+    }
+
+    /// Open `http://localhost:<port>` for the highlighted entry in the OS default browser.
+    pub fn open_selected_in_browser(&mut self) {
+        let Some(port) = self.selected_entry().map(|e| e.port) else {
+            return;
+        };
+        let url = format!("http://localhost:{port}");
+
+        let result = {
+            #[cfg(target_os = "macos")]
+            {
+                Command::new("open")
+                    .arg(&url)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+            }
+            #[cfg(target_os = "linux")]
+            {
+                Command::new("xdg-open")
+                    .arg(&url)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+            }
+            #[cfg(target_os = "windows")]
+            {
+                Command::new("cmd")
+                    .args(["/C", "start", "", &url])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+            }
+        };
+
+        match result {
+            Ok(_) => self.set_status(format!("Opened {url} in browser"), false),
+            Err(err) => self.set_status(format!("Failed to open browser: {err}"), true),
+        }
     }
 
     /// Initiate kill flow for either all marked entries or the currently highlighted entry.

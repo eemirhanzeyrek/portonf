@@ -1,4 +1,5 @@
 mod app;
+mod config;
 mod context;
 mod docker;
 mod model;
@@ -20,6 +21,7 @@ use ratatui::backend::CrosstermBackend;
 use ratatui::Terminal;
 
 use crate::app::{App, InputMode};
+use crate::config::AppConfig;
 use crate::model::KillSignal;
 use crate::platform::{current_scanner, PortScanner};
 
@@ -42,9 +44,9 @@ struct Cli {
     #[arg(short = 'l', long = "list")]
     list: bool,
 
-    /// Auto-refresh interval in milliseconds
-    #[arg(short = 'i', long = "interval", default_value_t = 2000)]
-    interval_ms: u64,
+    /// Auto-refresh interval in milliseconds (overrides config.toml)
+    #[arg(short = 'i', long = "interval")]
+    interval_ms: Option<u64>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -96,10 +98,14 @@ enum Commands {
         #[arg(short = 'y', long = "yes")]
         yes: bool,
     },
+
+    /// Generate a default configuration file at ~/.config/portonf/config.toml
+    InitConfig,
 }
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    let config = AppConfig::load();
     let mut scanner = current_scanner();
 
     if let Some(cmd) = cli.command {
@@ -112,14 +118,24 @@ fn main() -> Result<()> {
                 udp,
                 yes,
             } => run_kill_mode(scanner.as_mut(), &ports, force, udp, yes),
+            Commands::InitConfig => {
+                let path = AppConfig::write_default_file()?;
+                println!("Created default config at {}", path.display());
+                Ok(())
+            }
         };
     }
 
     if cli.list {
-        return run_list_mode(scanner.as_mut(), cli.all, cli.udp, false);
+        return run_list_mode(
+            scanner.as_mut(),
+            cli.all || config.show_system,
+            cli.udp || config.include_udp,
+            false,
+        );
     }
 
-    run_tui(scanner.as_mut(), cli)
+    run_tui(scanner.as_mut(), cli, &config)
 }
 
 fn run_list_mode(
@@ -292,17 +308,23 @@ fn truncate_plain(s: &str, max: usize) -> String {
     }
 }
 
-fn run_tui(scanner: &mut dyn PortScanner, cli: Cli) -> Result<()> {
+fn run_tui(scanner: &mut dyn PortScanner, cli: Cli, config: &AppConfig) -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    let mut app = App::new(cli.all, cli.udp);
+    let show_system = cli.all || config.show_system;
+    let include_udp = cli.udp || config.include_udp;
+    let mut app = App::new(show_system, include_udp, config);
     app.refresh(scanner);
 
-    let refresh_interval = Duration::from_millis(cli.interval_ms.max(500));
+    let interval_ms = cli
+        .interval_ms
+        .unwrap_or(config.refresh_interval_ms)
+        .max(500);
+    let refresh_interval = Duration::from_millis(interval_ms);
     let res = event_loop(&mut terminal, &mut app, scanner, refresh_interval);
 
     // Always restore terminal state cleanly, even on error
@@ -438,7 +460,11 @@ fn handle_key(app: &mut App, key: KeyEvent, scanner: &mut dyn PortScanner) {
         KeyCode::Char('x') | KeyCode::Enter => app.request_kill(KillSignal::Terminate, scanner),
         KeyCode::Char('X') => app.request_kill(KillSignal::ForceKill, scanner),
         KeyCode::Char('R') => app.request_restart(),
+        KeyCode::Char('o') => app.open_selected_in_browser(),
         KeyCode::Char('/') => app.input_mode = InputMode::Search,
+        KeyCode::Char('S') => app.cycle_sort(),
+        KeyCode::Char('v') => app.reverse_sort(),
+        KeyCode::Char('t') => app.cycle_theme(),
         KeyCode::Char('s') => app.toggle_system(),
         KeyCode::Char('u') => app.toggle_udp(scanner),
         KeyCode::Tab => app.cycle_category(),

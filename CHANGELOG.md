@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-11-30
+
+### Added
+- Configuration file support (`src/config.rs`) reading `~/.config/portonf/config.toml` (`%APPDATA%\portonf\config.toml` on Windows) for custom refresh interval, default toggles, accent theme, `ignore_ports`, and `ignore_processes`, plus `portonf init-config`.
+- Interactive TUI sorting by `Port`, `RAM`, `CPU`, `PID`, or `Project` (`S` to cycle column, `v` to reverse order) with `▲`/`▼` indicators and a dedicated `CPU` column.
+- Open in browser (`o`) to launch `http://localhost:<port>` in the default OS browser.
+- Live accent theme switcher (`t`) supporting `Cyan`, `Emerald`, `Amber`, `Rose`, and `Mono`.
+- One-line shell installer (`install.sh`) with SHA-256 verification for macOS & Linux and Homebrew formula (`Formula/portonf.rb`).
+- Open-source community files (`CONTRIBUTING.md`, GitHub YAML issue templates, PR template) and Charmbracelet VHS demo script (`assets/demo.tape`).
+
 ## [0.3.0] - 2026-11-30
 
 ### Added
@@ -37,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Process details panel showing working directory, full command, bind address, user, CPU %, RAM usage, and uptime.
 - Non-interactive plain-text `--list` CLI mode.
 
+[0.4.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/eemirhanzeyrek/portonf/releases/tag/v0.1.0

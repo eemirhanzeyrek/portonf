@@ -1,0 +1,47 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in portonf
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: A clear and concise description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      description: Commands or actions that trigger the issue.
+      placeholder: |
+        1. Run `portonf`
+        2. Press '...'
+        3. See error
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: portonf Version
+      description: Output of `portonf --version`
+      placeholder: "portonf 0.4.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+        - Windows
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Additional Context / Output
+      description: Paste any terminal output (e.g., from `portonf list --all`) or screenshots.

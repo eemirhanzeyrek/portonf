@@ -34,21 +34,29 @@
 
 ## Installation
 
+### Quick Install (macOS & Linux)
+
+Downloads the latest verified release binary and installs it to `/usr/local/bin` (or `~/.local/bin`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/eemirhanzeyrek/portonf/main/install.sh | sh
+```
+
 ### Pre-Built Binaries (macOS, Linux & Windows)
 
 Download the latest release archive for your platform from [GitHub Releases](https://github.com/eemirhanzeyrek/portonf/releases):
 
-- **macOS (Apple Silicon):** `portonf-v0.3.0-aarch64-apple-darwin.tar.gz`
-- **macOS (Intel):** `portonf-v0.3.0-x86_64-apple-darwin.tar.gz`
-- **Linux (x86_64):** `portonf-v0.3.0-x86_64-unknown-linux-gnu.tar.gz`
-- **Windows (x86_64):** `portonf-v0.3.0-x86_64-pc-windows-msvc.zip`
+- **macOS (Apple Silicon):** `portonf-v0.4.0-aarch64-apple-darwin.tar.gz`
+- **macOS (Intel):** `portonf-v0.4.0-x86_64-apple-darwin.tar.gz`
+- **Linux (x86_64):** `portonf-v0.4.0-x86_64-unknown-linux-gnu.tar.gz`
+- **Windows (x86_64):** `portonf-v0.4.0-x86_64-pc-windows-msvc.zip`
 
-Example (macOS / Linux):
+### Homebrew (macOS / Linux)
+
+A ready-to-use Homebrew formula is included in `Formula/portonf.rb`:
 
 ```bash
-tar -xzf portonf-v0.3.0-aarch64-apple-darwin.tar.gz
-cd portonf-v0.3.0-aarch64-apple-darwin
-sudo mv portonf /usr/local/bin/
+brew install --build-from-source Formula/portonf.rb
 ```
 
 ### Build from Source (Rust / Cargo)
@@ -94,6 +102,9 @@ portonf find 5432 --json
 portonf kill 3000
 portonf kill 3000 8080 --force
 
+# Generate a starter config file (~/.config/portonf/config.toml)
+portonf init-config
+
 # Launch TUI with custom startup options
 portonf --all --udp --interval 1000
 ```
@@ -120,10 +131,13 @@ PORT    PROTO PROJECT / CONTEXT            TYPE       PROCESS         PID      R
 | `x` / `Enter` | Gracefully terminate (`SIGTERM`) |
 | `X` | Force kill (`SIGKILL`, with confirmation) |
 | `R` | Restart process in original directory (with confirmation) |
+| `o` | Open `http://localhost:<port>` in default browser |
 | `/` | Live search by port, project, process, PID, or command |
-| `s` | Toggle system/OS background ports |
+| `S` / `v` | Cycle sort column (`Port`/`RAM`/`CPU`/`PID`/`Project`) / reverse order |
+| `s` | Toggle system/ignored background ports |
 | `u` | Toggle UDP sockets |
 | `Tab` | Cycle category filter (`All` / `Dev` / `DB` / `Container` / `Other`) |
+| `t` | Cycle accent theme (`Cyan` / `Emerald` / `Amber` / `Rose` / `Mono`) |
 | `r` | Refresh port list immediately |
 | `?` | Show help dialog |
 | `q` / `Ctrl+C` | Quit |
@@ -138,15 +152,24 @@ portonf/
 ├── Cargo.lock                  # Reproducible dependency lockfile
 ├── README.md                   # Documentation
 ├── CHANGELOG.md                # Release history (Keep a Changelog)
+├── CONTRIBUTING.md             # Contributor guide & development workflow
 ├── LICENSE                     # MIT License
 ├── .gitignore                  # Build, OS, IDE & secret exclusions
+├── install.sh                  # One-line macOS & Linux installer with SHA-256 verification
+├── Formula/
+│   └── portonf.rb              # Homebrew formula
+├── assets/
+│   └── demo.tape               # Charmbracelet VHS script for recording README demo GIF
 ├── .github/
+│   ├── ISSUE_TEMPLATE/         # Bug report & feature request forms
+│   ├── PULL_REQUEST_TEMPLATE.md
 │   └── workflows/
 │       ├── ci.yml              # Automated rustfmt, clippy, test & release build CI (macOS, Linux, Windows)
 │       └── release.yml         # Automated multi-platform GitHub Releases on v* tags
 └── src/
-    ├── main.rs                 # CLI argument parsing, terminal lifecycle & event loop
-    ├── app.rs                  # Application state, filtering, multi-select & kill workflow
+    ├── main.rs                 # CLI subcommands, argument parsing, terminal lifecycle & event loop
+    ├── app.rs                  # Application state, sorting, filtering, multi-select & kill/restart
+    ├── config.rs               # User config loader (~/.config/portonf/config.toml) & theme enum
     ├── model.rs                # Domain types (PortEntry, Protocol, ProcessCategory, KillSignal)
     ├── context.rs              # Project/framework manifest detection & system process classifier
     ├── docker.rs               # Docker/OrbStack container port mapping via `docker ps`

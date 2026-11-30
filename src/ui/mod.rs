@@ -6,11 +6,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Clear, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
 
-use crate::app::{App, InputMode};
+use crate::app::{App, InputMode, SortBy};
 use crate::model::{KillSignal, PortEntry};
+use crate::ui::theme::Palette;
 
 pub fn render(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
+    let palette = Palette::from_theme(app.theme);
     let show_search = app.input_mode == InputMode::Search || !app.search_query.is_empty();
 
     let mut constraints = vec![Constraint::Length(3)]; // Header
@@ -27,33 +29,33 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         .split(area);
 
     let mut idx = 0;
-    render_header(frame, app, chunks[idx]);
+    render_header(frame, app, palette, chunks[idx]);
     idx += 1;
 
     if show_search {
-        render_search(frame, app, chunks[idx]);
+        render_search(frame, app, palette, chunks[idx]);
         idx += 1;
     }
 
-    render_table(frame, app, chunks[idx]);
+    render_table(frame, app, palette, chunks[idx]);
     idx += 1;
 
-    render_details(frame, app, chunks[idx]);
+    render_details(frame, app, palette, chunks[idx]);
     idx += 1;
 
-    render_footer(frame, app, chunks[idx]);
+    render_footer(frame, app, palette, chunks[idx]);
 
     // Overlays
     if app.show_help {
-        render_help_modal(frame, area);
+        render_help_modal(frame, palette, area);
     } else if app.pending_kill.is_some() {
-        render_confirm_modal(frame, app, area);
+        render_confirm_modal(frame, app, palette, area);
     } else if app.pending_restart.is_some() {
-        render_restart_modal(frame, app, area);
+        render_restart_modal(frame, app, palette, area);
     }
 }
 
-fn render_header(frame: &mut Frame, app: &App, area: Rect) {
+fn render_header(frame: &mut Frame, app: &App, palette: Palette, area: Rect) {
     let visible_count = app.filtered_indices.len();
     let hidden_sys = app.hidden_system_count();
     let marked_count = app.marked.len();
@@ -61,7 +63,7 @@ fn render_header(frame: &mut Frame, app: &App, area: Rect) {
     let mut spans = vec![
         Span::styled(
             format!(" portonf v{} ", env!("CARGO_PKG_VERSION")),
-            theme::header_brand(),
+            palette.header_brand(),
         ),
         Span::styled("│ ", Style::default().fg(theme::BORDER)),
         Span::styled("Ports: ", Style::default().fg(Color::Gray)),
@@ -75,7 +77,7 @@ fn render_header(frame: &mut Frame, app: &App, area: Rect) {
 
     if hidden_sys > 0 {
         spans.push(Span::styled(
-            format!(" ({hidden_sys} system hidden)"),
+            format!(" ({hidden_sys} hidden)"),
             Style::default().fg(theme::TEXT_MUTED),
         ));
     }
@@ -91,12 +93,9 @@ fn render_header(frame: &mut Frame, app: &App, area: Rect) {
     }
 
     spans.push(Span::styled("  │  ", Style::default().fg(theme::BORDER)));
-    spans.push(Span::styled(
-        "[s] System: ",
-        Style::default().fg(Color::Gray),
-    ));
+    spans.push(Span::styled("[s] Sys: ", Style::default().fg(Color::Gray)));
     spans.push(if app.show_system {
-        Span::styled(" ON ", theme::badge_on())
+        Span::styled(" ON ", palette.badge_on())
     } else {
         Span::styled("OFF", theme::badge_off())
     });
@@ -104,19 +103,24 @@ fn render_header(frame: &mut Frame, app: &App, area: Rect) {
     spans.push(Span::raw("  "));
     spans.push(Span::styled("[u] UDP: ", Style::default().fg(Color::Gray)));
     spans.push(if app.include_udp {
-        Span::styled(" ON ", theme::badge_on())
+        Span::styled(" ON ", palette.badge_on())
     } else {
         Span::styled("OFF", theme::badge_off())
     });
 
     spans.push(Span::raw("  "));
-    spans.push(Span::styled(
-        "[Tab] Cat: ",
-        Style::default().fg(Color::Gray),
-    ));
+    spans.push(Span::styled("[Tab] ", Style::default().fg(Color::Gray)));
     spans.push(Span::styled(
         format!(" {} ", app.category_filter.label()),
-        theme::badge_on(),
+        palette.badge_on(),
+    ));
+
+    spans.push(Span::raw("  "));
+    let arrow = if app.sort_desc { "▼" } else { "▲" };
+    spans.push(Span::styled("[S] ", Style::default().fg(Color::Gray)));
+    spans.push(Span::styled(
+        format!("{}{}", app.sort_by.label(), arrow),
+        Style::default().fg(palette.accent),
     ));
 
     let block = Block::default()
@@ -127,10 +131,10 @@ fn render_header(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(header, area);
 }
 
-fn render_search(frame: &mut Frame, app: &App, area: Rect) {
+fn render_search(frame: &mut Frame, app: &App, palette: Palette, area: Rect) {
     let is_editing = app.input_mode == InputMode::Search;
     let border_color = if is_editing {
-        theme::BORDER_ACTIVE
+        palette.accent
     } else {
         theme::BORDER
     };
@@ -143,7 +147,7 @@ fn render_search(frame: &mut Frame, app: &App, area: Rect) {
     };
 
     let line = Line::from(vec![
-        Span::styled(" / ", theme::key_style()),
+        Span::styled(" / ", palette.key_style()),
         Span::styled(
             format!("{}{}", app.search_query, cursor),
             Style::default().fg(theme::TEXT_BRIGHT),
@@ -159,7 +163,16 @@ fn render_search(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(line).block(block), area);
 }
 
-fn render_table(frame: &mut Frame, app: &mut App, area: Rect) {
+fn col_label(base: &str, active: bool, desc: bool) -> String {
+    if active {
+        let arrow = if desc { "▼" } else { "▲" };
+        format!("{base} {arrow}")
+    } else {
+        base.to_string()
+    }
+}
+
+fn render_table(frame: &mut Frame, app: &mut App, palette: Palette, area: Rect) {
     if app.filtered_indices.is_empty() {
         let msg = if !app.search_query.is_empty() {
             format!(
@@ -168,7 +181,7 @@ fn render_table(frame: &mut Frame, app: &mut App, area: Rect) {
             )
         } else if !app.show_system && app.hidden_system_count() > 0 {
             format!(
-                "No user/developer ports listening right now ({} system ports hidden — press 's' to view).",
+                "No user/developer ports listening right now ({} system/ignored ports hidden — press 's' to view).",
                 app.hidden_system_count()
             )
         } else {
@@ -191,13 +204,26 @@ fn render_table(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let header = Row::new(vec![
         Cell::from(" "),
-        Cell::from("PORT"),
+        Cell::from(col_label(
+            "PORT",
+            app.sort_by == SortBy::Port,
+            app.sort_desc,
+        )),
         Cell::from("PROTO"),
-        Cell::from("PROJECT / CONTEXT"),
+        Cell::from(col_label(
+            "PROJECT / CONTEXT",
+            app.sort_by == SortBy::Project,
+            app.sort_desc,
+        )),
         Cell::from("TYPE"),
         Cell::from("PROCESS"),
-        Cell::from("PID"),
-        Cell::from("RAM"),
+        Cell::from(col_label("PID", app.sort_by == SortBy::Pid, app.sort_desc)),
+        Cell::from(col_label(
+            "RAM",
+            app.sort_by == SortBy::Memory,
+            app.sort_desc,
+        )),
+        Cell::from(col_label("CPU", app.sort_by == SortBy::Cpu, app.sort_desc)),
         Cell::from("COMMAND"),
     ])
     .style(theme::table_header())
@@ -214,13 +240,14 @@ fn render_table(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let widths = [
         Constraint::Length(3),      // mark
-        Constraint::Length(7),      // port
+        Constraint::Length(8),      // port
         Constraint::Length(5),      // proto
-        Constraint::Percentage(26), // project / context
+        Constraint::Percentage(25), // project / context
         Constraint::Length(10),     // category
-        Constraint::Length(15),     // process
+        Constraint::Length(14),     // process
         Constraint::Length(8),      // pid
         Constraint::Length(9),      // ram
+        Constraint::Length(7),      // cpu
         Constraint::Fill(1),        // command
     ];
 
@@ -232,7 +259,7 @@ fn render_table(frame: &mut Frame, app: &mut App, area: Rect) {
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(theme::BORDER)),
         )
-        .row_highlight_style(theme::row_selected())
+        .row_highlight_style(palette.row_selected())
         .highlight_symbol("▸");
 
     frame.render_stateful_widget(table, area, &mut app.table_state);
@@ -276,11 +303,12 @@ fn build_row<'a>(entry: &'a PortEntry, is_marked: bool) -> Row<'a> {
         Style::default().fg(cat_color),
     ));
 
-    let proc_cell = Cell::from(truncate(&entry.process_name, 14));
+    let proc_cell = Cell::from(truncate(&entry.process_name, 13));
     let pid_cell = Cell::from(entry.pid.to_string());
     let ram_cell = Cell::from(entry.display_memory());
+    let cpu_cell = Cell::from(format!("{:.1}%", entry.cpu_percent));
     let cmd_cell = Cell::from(Span::styled(
-        truncate(&entry.command, 64),
+        truncate(&entry.command, 60),
         Style::default().fg(Color::Gray),
     ));
 
@@ -293,11 +321,12 @@ fn build_row<'a>(entry: &'a PortEntry, is_marked: bool) -> Row<'a> {
         proc_cell,
         pid_cell,
         ram_cell,
+        cpu_cell,
         cmd_cell,
     ])
 }
 
-fn render_details(frame: &mut Frame, app: &App, area: Rect) {
+fn render_details(frame: &mut Frame, app: &App, palette: Palette, area: Rect) {
     let block = Block::default()
         .title(" Process Details ")
         .borders(Borders::ALL)
@@ -332,7 +361,7 @@ fn render_details(frame: &mut Frame, app: &App, area: Rect) {
         ]),
         Line::from(vec![
             Span::styled("Bind: ", Style::default().fg(Color::Gray)),
-            Span::styled(entry.display_bind(), Style::default().fg(theme::ACCENT)),
+            Span::styled(entry.display_bind(), Style::default().fg(palette.accent)),
             Span::styled("   User: ", Style::default().fg(Color::Gray)),
             Span::styled(&entry.user, Style::default().fg(theme::TEXT_BRIGHT)),
             Span::styled("   CPU: ", Style::default().fg(Color::Gray)),
@@ -357,7 +386,7 @@ fn render_details(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(paragraph, area);
 }
 
-fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
+fn render_footer(frame: &mut Frame, app: &App, palette: Palette, area: Rect) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Length(1)])
@@ -383,32 +412,34 @@ fn render_footer(frame: &mut Frame, app: &App, area: Rect) {
     // Line 2: Keybinding legend
     let keys = Line::from(vec![
         Span::raw(" "),
-        Span::styled("[↑/↓ j/k]", theme::key_style()),
+        Span::styled("[j/k]", palette.key_style()),
         Span::raw(" Move  "),
-        Span::styled("[Space]", theme::key_style()),
+        Span::styled("[Space]", palette.key_style()),
         Span::raw(" Select  "),
-        Span::styled("[x]", theme::key_style()),
+        Span::styled("[x]", palette.key_style()),
         Span::raw(" Stop  "),
-        Span::styled("[X]", theme::key_style()),
-        Span::raw(" Force Kill  "),
-        Span::styled("[R]", theme::key_style()),
+        Span::styled("[X]", palette.key_style()),
+        Span::raw(" Kill  "),
+        Span::styled("[R]", palette.key_style()),
         Span::raw(" Restart  "),
-        Span::styled("[/]", theme::key_style()),
+        Span::styled("[o]", palette.key_style()),
+        Span::raw(" Open  "),
+        Span::styled("[/]", palette.key_style()),
         Span::raw(" Search  "),
-        Span::styled("[s]", theme::key_style()),
-        Span::raw(" System  "),
-        Span::styled("[u]", theme::key_style()),
-        Span::raw(" UDP  "),
-        Span::styled("[?]", theme::key_style()),
+        Span::styled("[S/v]", palette.key_style()),
+        Span::raw(" Sort  "),
+        Span::styled("[t]", palette.key_style()),
+        Span::raw(" Theme  "),
+        Span::styled("[?]", palette.key_style()),
         Span::raw(" Help  "),
-        Span::styled("[q]", theme::key_style()),
+        Span::styled("[q]", palette.key_style()),
         Span::raw(" Quit"),
     ]);
 
     frame.render_widget(Paragraph::new(keys), chunks[1]);
 }
 
-fn render_confirm_modal(frame: &mut Frame, app: &App, area: Rect) {
+fn render_confirm_modal(frame: &mut Frame, app: &App, palette: Palette, area: Rect) {
     let Some(ref pending) = app.pending_kill else {
         return;
     };
@@ -478,7 +509,7 @@ fn render_confirm_modal(frame: &mut Frame, app: &App, area: Rect) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" Confirm    "),
-        Span::styled("[n / Esc]", theme::key_style()),
+        Span::styled("[n / Esc]", palette.key_style()),
         Span::raw(" Cancel"),
     ]));
 
@@ -493,7 +524,7 @@ fn render_confirm_modal(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(modal, popup);
 }
 
-fn render_restart_modal(frame: &mut Frame, app: &App, area: Rect) {
+fn render_restart_modal(frame: &mut Frame, app: &App, palette: Palette, area: Rect) {
     let Some(ref entry) = app.pending_restart else {
         return;
     };
@@ -521,7 +552,7 @@ fn render_restart_modal(frame: &mut Frame, app: &App, area: Rect) {
         Line::raw(""),
         Line::from(vec![
             Span::styled("  Directory: ", Style::default().fg(Color::Gray)),
-            Span::styled(cwd_str, Style::default().fg(theme::ACCENT)),
+            Span::styled(cwd_str, Style::default().fg(palette.accent)),
         ]),
         Line::from(vec![
             Span::styled("  Command:   ", Style::default().fg(Color::Gray)),
@@ -541,7 +572,7 @@ fn render_restart_modal(frame: &mut Frame, app: &App, area: Rect) {
                     .add_modifier(Modifier::BOLD),
             ),
             Span::raw(" Restart    "),
-            Span::styled("[n / Esc]", theme::key_style()),
+            Span::styled("[n / Esc]", palette.key_style()),
             Span::raw(" Cancel"),
         ]),
     ];
@@ -549,7 +580,7 @@ fn render_restart_modal(frame: &mut Frame, app: &App, area: Rect) {
     let block = Block::default()
         .title(" Confirm Process Restart ")
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme::BORDER_ACTIVE));
+        .border_style(Style::default().fg(palette.accent));
 
     let modal = Paragraph::new(lines)
         .block(block)
@@ -557,43 +588,58 @@ fn render_restart_modal(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(modal, popup);
 }
 
-fn render_help_modal(frame: &mut Frame, area: Rect) {
-    let popup = centered_rect(58, 56, area);
+fn render_help_modal(frame: &mut Frame, palette: Palette, area: Rect) {
+    let popup = centered_rect(60, 68, area);
     frame.render_widget(Clear, popup);
 
     let lines = vec![
         Line::from(Span::styled(
             "portonf — Keyboard Shortcuts",
-            theme::header_brand(),
+            palette.header_brand(),
         )),
         Line::raw(""),
-        help_line("↑ / ↓ or j / k", "Move selection up / down"),
-        help_line("g / G", "Jump to top / bottom"),
-        help_line("Space", "Toggle multi-select on current port"),
-        help_line("c", "Clear multi-selection"),
-        help_line("x / Enter", "Gracefully terminate (SIGTERM)"),
-        help_line("X", "Force kill (SIGKILL, with confirmation)"),
-        help_line("R", "Restart process in original directory"),
-        help_line("/", "Filter by port, project, process, PID, or command"),
-        help_line("s", "Toggle system/OS background ports"),
-        help_line("u", "Toggle UDP sockets"),
-        help_line("Tab", "Cycle category filter (All / Dev / DB / Container)"),
-        help_line("r", "Refresh port list immediately"),
-        help_line("? / Esc", "Close this help dialog"),
-        help_line("q / Ctrl+C", "Quit portonf"),
+        help_line(palette, "↑ / ↓ or j / k", "Move selection up / down"),
+        help_line(palette, "g / G", "Jump to top / bottom"),
+        help_line(palette, "Space", "Toggle multi-select on current port"),
+        help_line(palette, "c", "Clear multi-selection"),
+        help_line(palette, "x / Enter", "Gracefully terminate (SIGTERM)"),
+        help_line(palette, "X", "Force kill (SIGKILL, with confirmation)"),
+        help_line(palette, "R", "Restart process in original directory"),
+        help_line(palette, "o", "Open http://localhost:<port> in browser"),
+        help_line(
+            palette,
+            "/",
+            "Filter by port, project, process, PID, or command",
+        ),
+        help_line(palette, "S / v", "Cycle sort column / reverse sort order"),
+        help_line(palette, "s", "Toggle system/ignored background ports"),
+        help_line(palette, "u", "Toggle UDP sockets"),
+        help_line(
+            palette,
+            "Tab",
+            "Cycle category filter (All / Dev / DB / Container)",
+        ),
+        help_line(
+            palette,
+            "t",
+            "Cycle accent theme (Cyan / Emerald / Amber / Rose / Mono)",
+        ),
+        help_line(palette, "r", "Refresh port list immediately"),
+        help_line(palette, "? / Esc", "Close this help dialog"),
+        help_line(palette, "q / Ctrl+C", "Quit portonf"),
     ];
 
     let block = Block::default()
         .title(" Help ")
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(theme::BORDER_ACTIVE));
+        .border_style(Style::default().fg(palette.accent));
 
     frame.render_widget(Paragraph::new(lines).block(block), popup);
 }
 
-fn help_line<'a>(key: &'a str, desc: &'a str) -> Line<'a> {
+fn help_line<'a>(palette: Palette, key: &'a str, desc: &'a str) -> Line<'a> {
     Line::from(vec![
-        Span::styled(format!("  {key:<16}"), theme::key_style()),
+        Span::styled(format!("  {key:<16}"), palette.key_style()),
         Span::raw(desc),
     ])
 }
