@@ -1,0 +1,239 @@
+mod app;
+mod context;
+mod model;
+mod platform;
+mod ui;
+
+use std::io;
+use std::time::Duration;
+
+use anyhow::Result;
+use clap::Parser;
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::execute;
+use crossterm::terminal::{
+    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+};
+use ratatui::backend::CrosstermBackend;
+use ratatui::Terminal;
+
+use crate::app::{App, InputMode};
+use crate::model::KillSignal;
+use crate::platform::{current_scanner, PortScanner};
+
+/// Interactive terminal UI for inspecting and managing active network ports and developer processes.
+#[derive(Parser, Debug)]
+#[command(name = "portonf", version, about)]
+struct Cli {
+    /// Show system/OS background ports on startup (hidden by default)
+    #[arg(short = 'a', long = "all")]
+    all: bool,
+
+    /// Include UDP sockets in addition to TCP listening ports
+    #[arg(short = 'u', long = "udp")]
+    udp: bool,
+
+    /// Print active ports once in plain text and exit (non-interactive)
+    #[arg(short = 'l', long = "list")]
+    list: bool,
+
+    /// Auto-refresh interval in milliseconds
+    #[arg(short = 'i', long = "interval", default_value_t = 2000)]
+    interval_ms: u64,
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let mut scanner = current_scanner();
+
+    if cli.list {
+        return run_list_mode(scanner.as_mut(), cli.all, cli.udp);
+    }
+
+    run_tui(scanner.as_mut(), cli)
+}
+
+fn run_list_mode(scanner: &mut dyn PortScanner, show_all: bool, include_udp: bool) -> Result<()> {
+    let entries = scanner.scan(include_udp)?;
+    let visible: Vec<_> = entries
+        .iter()
+        .filter(|e| show_all || !e.is_system)
+        .collect();
+
+    if visible.is_empty() {
+        println!("No active listening ports found.");
+        return Ok(());
+    }
+
+    println!(
+        "{:<7} {:<5} {:<28} {:<10} {:<15} {:<8} {:<9} COMMAND",
+        "PORT", "PROTO", "PROJECT / CONTEXT", "TYPE", "PROCESS", "PID", "RAM"
+    );
+    println!("{}", "-".repeat(108));
+
+    for e in visible {
+        println!(
+            "{:<7} {:<5} {:<28} {:<10} {:<15} {:<8} {:<9} {}",
+            e.port,
+            e.protocol,
+            truncate_plain(&e.display_project(), 27),
+            e.category.label(),
+            truncate_plain(&e.process_name, 14),
+            e.pid,
+            e.display_memory(),
+            truncate_plain(&e.command, 48),
+        );
+    }
+
+    Ok(())
+}
+
+fn truncate_plain(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let p: String = s.chars().take(max.saturating_sub(1)).collect();
+        format!("{p}…")
+    }
+}
+
+fn run_tui(scanner: &mut dyn PortScanner, cli: Cli) -> Result<()> {
+    enable_raw_mode()?;
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen)?;
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = Terminal::new(backend)?;
+
+    let mut app = App::new(cli.all, cli.udp);
+    app.refresh(scanner);
+
+    let refresh_interval = Duration::from_millis(cli.interval_ms.max(500));
+    let res = event_loop(&mut terminal, &mut app, scanner, refresh_interval);
+
+    // Always restore terminal state cleanly, even on error
+    disable_raw_mode()?;
+    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
+    terminal.show_cursor()?;
+
+    res
+}
+
+fn event_loop(
+    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    app: &mut App,
+    scanner: &mut dyn PortScanner,
+    refresh_interval: Duration,
+) -> Result<()> {
+    while !app.should_quit {
+        app.clear_expired_status();
+        terminal.draw(|frame| ui::render(frame, app))?;
+
+        let timeout = refresh_interval
+            .checked_sub(app.last_refresh.elapsed())
+            .unwrap_or(Duration::from_millis(50))
+            .min(Duration::from_millis(200));
+
+        if event::poll(timeout)? {
+            if let Event::Key(key) = event::read()? {
+                if key.kind == KeyEventKind::Press {
+                    handle_key(app, key, scanner);
+                }
+            }
+        }
+
+        // Pause background refresh while confirmation modal is open
+        if app.pending_kill.is_none() && app.last_refresh.elapsed() >= refresh_interval {
+            app.refresh(scanner);
+        }
+    }
+
+    Ok(())
+}
+
+fn handle_key(app: &mut App, key: KeyEvent, scanner: &mut dyn PortScanner) {
+    // Ctrl+C always exits cleanly
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        app.should_quit = true;
+        return;
+    }
+
+    // 1. Help modal active
+    if app.show_help {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('?') | KeyCode::Char('q') | KeyCode::Enter => {
+                app.show_help = false;
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    // 2. Kill confirmation modal active
+    if app.pending_kill.is_some() {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
+                app.confirm_pending_kill(scanner);
+            }
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                app.cancel_pending_kill();
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    // 3. Search input mode
+    if app.input_mode == InputMode::Search {
+        match key.code {
+            KeyCode::Enter => {
+                app.input_mode = InputMode::Normal;
+            }
+            KeyCode::Esc => {
+                app.search_query.clear();
+                app.input_mode = InputMode::Normal;
+                app.rebuild_filtered(None);
+            }
+            KeyCode::Backspace => {
+                app.search_query.pop();
+                app.rebuild_filtered(None);
+            }
+            KeyCode::Char(c) => {
+                app.search_query.push(c);
+                app.rebuild_filtered(None);
+            }
+            _ => {}
+        }
+        return;
+    }
+
+    // 4. Normal navigation mode
+    match key.code {
+        KeyCode::Char('q') => app.should_quit = true,
+        KeyCode::Esc => {
+            if !app.search_query.is_empty() {
+                app.search_query.clear();
+                app.rebuild_filtered(None);
+            } else if !app.marked.is_empty() {
+                app.clear_marks();
+            }
+        }
+        KeyCode::Down | KeyCode::Char('j') => app.select_next(),
+        KeyCode::Up | KeyCode::Char('k') => app.select_prev(),
+        KeyCode::Char('g') | KeyCode::Home => app.select_first(),
+        KeyCode::Char('G') | KeyCode::End => app.select_last(),
+        KeyCode::Char(' ') => app.toggle_mark_current(),
+        KeyCode::Char('c') => app.clear_marks(),
+        KeyCode::Char('x') | KeyCode::Enter => app.request_kill(KillSignal::Terminate, scanner),
+        KeyCode::Char('X') => app.request_kill(KillSignal::ForceKill, scanner),
+        KeyCode::Char('/') => app.input_mode = InputMode::Search,
+        KeyCode::Char('s') => app.toggle_system(),
+        KeyCode::Char('u') => app.toggle_udp(scanner),
+        KeyCode::Tab => app.cycle_category(),
+        KeyCode::Char('r') => {
+            app.refresh(scanner);
+            app.set_status("Refreshed active ports".to_string(), false);
+        }
+        KeyCode::Char('?') => app.show_help = true,
+        _ => {}
+    }
+}

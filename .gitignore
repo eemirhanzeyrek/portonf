@@ -1,0 +1,21 @@
+# Build artifacts
+/target
+**/*.rs.bk
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# Environment & secrets (never commit to a public repo)
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.log
+*.local
