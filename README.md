@@ -4,11 +4,11 @@
 [![Release](https://img.shields.io/github/v/release/eemirhanzeyrek/portonf)](https://github.com/eemirhanzeyrek/portonf/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+![portonf cover](assets/cover.png)
+
 **Inspect Active Ports & Stop Stuck Processes Safely.**
 
 `portonf` is a fast, lightweight terminal UI (TUI) written in Rust that eliminates the manual `lsof -i :3000` and `kill -9 <PID>` loop. It discovers occupied ports, identifies the actual developer project and framework behind each process, hides critical OS background daemons by default, and lets you terminate processes safely with a single keystroke.
-
-![portonf cover](assets/cover.png)
 
 ---
 
