@@ -8,7 +8,7 @@
 
 `portonf` is a fast, lightweight terminal UI (TUI) written in Rust that eliminates the manual `lsof -i :3000` and `kill -9 <PID>` loop. It discovers occupied ports, identifies the actual developer project and framework behind each process, hides critical OS background daemons by default, and lets you terminate processes safely with a single keystroke.
 
-![portonf demo](assets/demo.gif)
+![portonf cover](assets/cover.png)
 
 ---
 
@@ -86,6 +86,8 @@ Launch the interactive TUI:
 ```bash
 portonf
 ```
+
+![portonf interactive demo](assets/demo.gif)
 
 ### CLI Commands & Options
 
@@ -168,6 +170,8 @@ portonf/
 ├── Formula/
 │   └── portonf.rb              # Homebrew formula
 ├── assets/
+│   ├── cover.png               # Project hero banner & social preview
+│   ├── demo.gif                # Live terminal recording
 │   └── demo.tape               # Charmbracelet VHS script for recording README demo GIF
 ├── .github/
 │   ├── ISSUE_TEMPLATE/         # Bug report & feature request forms
