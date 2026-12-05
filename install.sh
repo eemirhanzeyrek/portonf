@@ -27,6 +27,7 @@ detect_target() {
     Linux)
       case "$ARCH" in
         x86_64|amd64) echo "x86_64-unknown-linux-gnu" ;;
+        aarch64|arm64) echo "aarch64-unknown-linux-gnu" ;;
         *)
           echo "Unsupported Linux architecture: $ARCH (build from source with 'cargo install --git https://github.com/$REPO')" >&2
           exit 1

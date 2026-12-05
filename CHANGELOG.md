@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - 2026-12-05
+
+### Fixed
+- Prevented short process-name prefix false positives in `src/context.rs` (e.g., `Google Chrome` matching `go` or `system-api` matching `system`), added clean `.exe` normalization for Windows, and checked `USERPROFILE` alongside `HOME` for generic directory detection.
+- Made `portonf list` honor `config.toml` settings (`show_system`, `include_udp`, `ignore_ports`, `ignore_processes`).
+- Added Linux ARM64 (`aarch64-unknown-linux-gnu`) support to `install.sh`.
+- Deduplicated and filtered parent PIDs before secondary `sysinfo` refresh across macOS, Linux, and Windows scanners.
+
 ## [0.5.0] - 2026-11-30
 
 ### Added
@@ -58,6 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Process details panel showing working directory, full command, bind address, user, CPU %, RAM usage, and uptime.
 - Non-interactive plain-text `--list` CLI mode.
 
+[0.5.1]: https://github.com/eemirhanzeyrek/portonf/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/eemirhanzeyrek/portonf/compare/v0.2.0...v0.3.0

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io;
 use std::path::PathBuf;
 use std::process::Command;
@@ -82,9 +82,13 @@ impl PortScanner for MacOsScanner {
         self.sys
             .refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, refresh_kind);
 
+        let known_pids: HashSet<Pid> = pids.iter().copied().collect();
         let parent_pids: Vec<Pid> = pids
             .iter()
             .filter_map(|p| self.sys.process(*p).and_then(|pr| pr.parent()))
+            .filter(|pp| !known_pids.contains(pp))
+            .collect::<HashSet<_>>()
+            .into_iter()
             .collect();
         if !parent_pids.is_empty() {
             self.sys.refresh_processes_specifics(

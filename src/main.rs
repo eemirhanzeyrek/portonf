@@ -134,7 +134,13 @@ fn main() -> Result<()> {
 
     if let Some(cmd) = cli.command {
         return match cmd {
-            Commands::List { all, udp, json } => run_list_mode(scanner.as_mut(), all, udp, json),
+            Commands::List { all, udp, json } => run_list_mode(
+                scanner.as_mut(),
+                all || config.show_system,
+                udp || config.include_udp,
+                json,
+                &config,
+            ),
             Commands::Find { port, udp, json } => run_find_mode(scanner.as_mut(), port, udp, json),
             Commands::Kill {
                 ports,
@@ -164,6 +170,7 @@ fn main() -> Result<()> {
             cli.all || config.show_system,
             cli.udp || config.include_udp,
             false,
+            &config,
         );
     }
 
@@ -175,11 +182,24 @@ fn run_list_mode(
     show_all: bool,
     include_udp: bool,
     json: bool,
+    config: &AppConfig,
 ) -> Result<()> {
     let entries = scanner.scan_enriched(include_udp)?;
     let visible: Vec<_> = entries
         .iter()
-        .filter(|e| show_all || !e.is_system)
+        .filter(|e| {
+            if show_all {
+                return true;
+            }
+            if e.is_system {
+                return false;
+            }
+            if config.ignore_ports.contains(&e.port) {
+                return false;
+            }
+            let proc_lower = e.process_name.to_lowercase();
+            !config.ignore_processes.contains(&proc_lower)
+        })
         .collect();
 
     if json {

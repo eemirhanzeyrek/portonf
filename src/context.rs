@@ -143,12 +143,13 @@ pub fn detect_context(
     exe_path: Option<&Path>,
 ) -> ProcessContext {
     let proc_lower = process_name.to_lowercase();
+    let proc_base = proc_lower.strip_suffix(".exe").unwrap_or(&proc_lower);
     let cmd_lower = command.to_lowercase();
 
-    let is_db = is_database(&proc_lower, &cmd_lower);
-    let is_container = is_container(&proc_lower, &cmd_lower);
-    let is_dev = is_dev_server(&proc_lower, &cmd_lower);
-    let is_system = is_system_process(&proc_lower, user, exe_path, is_db, is_container, is_dev);
+    let is_db = is_database(proc_base, &cmd_lower);
+    let is_container = is_container(proc_base, &cmd_lower);
+    let is_dev = is_dev_server(proc_base, &cmd_lower);
+    let is_system = is_system_process(proc_base, user, exe_path, is_db, is_container, is_dev);
 
     let category = if is_system {
         ProcessCategory::System
@@ -189,28 +190,47 @@ pub fn detect_context(
     }
 }
 
-fn is_database(proc_lower: &str, cmd_lower: &str) -> bool {
+fn matches_process_name(proc_base: &str, candidate: &str) -> bool {
+    let cand_base = candidate.strip_suffix(".exe").unwrap_or(candidate);
+    if proc_base == cand_base {
+        return true;
+    }
+    // Allow versioned suffixes like `python3.12` or `postgres-16`,
+    // without matching unrelated names like `google chrome` against `go`
+    // or `system-api` against `system`.
+    if matches!(
+        cand_base,
+        "python" | "python3" | "ruby" | "php" | "postgres"
+    ) {
+        if let Some(rest) = proc_base.strip_prefix(cand_base) {
+            return rest.starts_with('.') || rest.starts_with(|c: char| c.is_ascii_digit());
+        }
+    }
+    false
+}
+
+fn is_database(proc_base: &str, cmd_lower: &str) -> bool {
     DATABASE_PROCESS_NAMES
         .iter()
-        .any(|name| proc_lower == *name || proc_lower.starts_with(name))
+        .any(|name| matches_process_name(proc_base, name))
         || cmd_lower.contains("postgres")
         || cmd_lower.contains("redis-server")
         || cmd_lower.contains("mongod")
 }
 
-fn is_container(proc_lower: &str, cmd_lower: &str) -> bool {
+fn is_container(proc_base: &str, cmd_lower: &str) -> bool {
     CONTAINER_PROCESS_NAMES
         .iter()
-        .any(|name| proc_lower.contains(name))
+        .any(|name| proc_base == *name || proc_base.contains(name))
         || cmd_lower.contains("docker")
         || cmd_lower.contains("orbstack")
         || cmd_lower.contains("colima")
 }
 
-fn is_dev_server(proc_lower: &str, cmd_lower: &str) -> bool {
+fn is_dev_server(proc_base: &str, cmd_lower: &str) -> bool {
     DEV_SERVER_PROCESS_NAMES
         .iter()
-        .any(|name| proc_lower == *name || proc_lower.starts_with(name))
+        .any(|name| matches_process_name(proc_base, name))
         || cmd_lower.contains("vite")
         || cmd_lower.contains("next dev")
         || cmd_lower.contains("next-server")
@@ -221,7 +241,7 @@ fn is_dev_server(proc_lower: &str, cmd_lower: &str) -> bool {
 }
 
 fn is_system_process(
-    proc_lower: &str,
+    proc_base: &str,
     user: &str,
     exe_path: Option<&Path>,
     is_db: bool,
@@ -230,7 +250,7 @@ fn is_system_process(
 ) -> bool {
     if SYSTEM_PROCESS_NAMES
         .iter()
-        .any(|name| proc_lower == *name || proc_lower.starts_with(name))
+        .any(|name| matches_process_name(proc_base, name))
     {
         return true;
     }
@@ -263,12 +283,18 @@ fn is_system_process(
         && !is_dev
 }
 
+fn user_home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
 fn is_generic_dir(dir: &Path) -> bool {
     if dir == Path::new("/") || dir == Path::new("/tmp") || dir == Path::new("/var") {
         return true;
     }
-    if let Ok(home) = std::env::var("HOME") {
-        if dir == Path::new(&home) {
+    if let Some(home) = user_home_dir() {
+        if dir == home {
             return true;
         }
     }
@@ -277,7 +303,7 @@ fn is_generic_dir(dir: &Path) -> bool {
 
 /// Walk up from `start_dir` (up to 4 levels) looking for project manifest files.
 fn detect_project_from_dir(start_dir: &Path, cmd_lower: &str) -> (Option<String>, Option<String>) {
-    let home = std::env::var("HOME").ok().map(PathBuf::from);
+    let home = user_home_dir();
     let mut current = Some(start_dir);
 
     for _ in 0..4 {
@@ -467,5 +493,56 @@ fn detect_framework_from_command(proc_lower: &str, cmd_lower: &str) -> Option<St
         Some("OrbStack".to_string())
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn avoids_short_prefix_false_positives() {
+        let chrome = detect_context("Google Chrome", "Google Chrome", "alice", None, None);
+        assert_eq!(chrome.category, ProcessCategory::Other);
+        assert!(!chrome.is_system);
+
+        let user_svc = detect_context(
+            "system-api",
+            "./system-api --port 8080",
+            "alice",
+            None,
+            None,
+        );
+        assert_eq!(user_svc.category, ProcessCategory::Other);
+        assert!(!user_svc.is_system);
+    }
+
+    #[test]
+    fn detects_versioned_and_windows_binaries() {
+        let py = detect_context(
+            "python3.12",
+            "python3.12 -m http.server 8000",
+            "alice",
+            None,
+            None,
+        );
+        assert_eq!(py.category, ProcessCategory::DevServer);
+
+        let win_node = detect_context("node.exe", "node.exe server.js", "alice", None, None);
+        assert_eq!(win_node.category, ProcessCategory::DevServer);
+
+        let win_sys = detect_context(
+            "svchost.exe",
+            "svchost.exe -k netsvcs",
+            "SYSTEM",
+            None,
+            None,
+        );
+        assert_eq!(win_sys.category, ProcessCategory::System);
+        assert!(win_sys.is_system);
+
+        let mac_sys = detect_context("ControlCenter", "ControlCenter", "alice", None, None);
+        assert_eq!(mac_sys.category, ProcessCategory::System);
+        assert!(mac_sys.is_system);
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "portonf"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 description = "Cross-platform terminal UI (TUI) to inspect active ports, detect developer projects, and safely stop processes"
 license = "MIT"
